@@ -168,6 +168,7 @@ setTimeout(function(){
 <div id="toast" role="status"></div>
 <input type="file" id="importFile" accept=".json,application/json" style="display:none">
 <input type="file" id="bwFile" accept=".json,application/json" style="display:none">
+<input type="file" id="googleFile" accept=".csv,text/csv,text/comma-separated-values" style="display:none">
 
 <script>
 "use strict";
@@ -383,6 +384,158 @@ function convertBitwarden(data,existingItems){
     seen.add(k);items.push(item);
   }
   return {items,duplicates,skipped,counts,total:list.length};
+}
+
+
+/* ---- Google Password Manager CSV import/update (pure, testable) ----
+   File is read locally only. Existing items match by site domain/package
+   + username (www/case normalized): differing passwords update, identical
+   stay, new accounts are added, nothing is ever deleted. */
+function googleHostOf(s){
+  if(!s)return "";
+  let t=String(s).trim().toLowerCase();
+  t=t.replace(/^[a-z][a-z0-9+.-]*:\/\//,"");
+  t=t.split(/[\/?#\s]/)[0];
+  if(t.includes("@"))t=t.slice(t.lastIndexOf("@")+1);
+  if(t.includes(":"))t=t.slice(0,t.indexOf(":"));
+  if(t.startsWith("www."))t=t.slice(4);
+  if(!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(t))return "";
+  if(!/^[a-z]{2,}$/.test(t.slice(t.lastIndexOf(".")+1)))return "";
+  return t;
+}
+function googlePackageOf(u){
+  const m=/^androidapp:\/\/([^\/?#\s]+)/i.exec(String(u||"").trim());
+  if(!m)return "";
+  const pkg=m[1].toLowerCase();
+  return /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(pkg)?pkg:"";
+}
+function googleDerivedDomain(pkg){
+  const labels=pkg.split(".");
+  if(labels.length>=2&&/^(com|org|net|io|co|app|sa|eg|ae|me|info)$/.test(labels[0])){
+    const cand=labels[1]+"."+labels[0];
+    if(googleHostOf(cand))return cand;
+  }
+  return "";
+}
+function googleKeysOf(title,url,username){
+  const bases=new Set();
+  const pkg=googlePackageOf(url);
+  if(pkg){
+    bases.add("pkg:"+pkg);
+    const d=googleDerivedDomain(pkg);
+    if(d)bases.add("host:"+d);
+  }else{
+    const h=googleHostOf(url);
+    if(h)bases.add("host:"+h);
+  }
+  const th=googleHostOf(title);
+  if(th)bases.add("host:"+th);
+  const norm=x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ");
+  if(!bases.size)bases.add("name:"+norm(title));
+  const user=norm(username);
+  return Array.from(bases,b=>b+"\n"+user);
+}
+function parseCsv(text){
+  if(text==null)throw new Error("ملف فارغ");
+  let s=String(text);
+  if(s.charCodeAt(0)===0xFEFF)s=s.slice(1);
+  /* delimiter from header line, outside quotes */
+  let comma=0,semi=0,tab=0,q=false;
+  for(let i=0;i<s.length;i++){
+    const c=s[i];
+    if(c==='"')q=!q;
+    else if(!q&&(c==="\n"||c==="\r"))break;
+    else if(!q&&c===",")comma++;
+    else if(!q&&c===";")semi++;
+    else if(!q&&c==="\t")tab++;
+  }
+  const delim=(semi>comma&&semi>=tab)?";":(tab>comma&&tab>semi)?"\t":",";
+  const rows=[];let row=[],f="",inQuotes=false,fieldStart=true,dirty=false;
+  for(let i=0;i<s.length;i++){
+    const c=s[i];
+    if(inQuotes){
+      if(c==='"'){
+        if(s[i+1]==='"'){f+='"';i++}else inQuotes=false;
+      }else f+=c;
+      continue;
+    }
+    if(c==='"'&&fieldStart){inQuotes=true;fieldStart=false;dirty=true}
+    else if(c===delim){row.push(f);f="";fieldStart=true;dirty=true}
+    else if(c==="\r"||c==="\n"){
+      if(c==="\r"&&s[i+1]==="\n")i++;
+      row.push(f);f="";fieldStart=true;rows.push(row);row=[];dirty=false;
+    }else{f+=c;fieldStart=false;dirty=true}
+  }
+  if(inQuotes)throw new Error("ملف CSV تالف — علامة اقتباس غير مغلقة");
+  if(dirty||f||row.length){row.push(f);rows.push(row)}
+  return rows;
+}
+function planGoogleImport(text,existingItems,now){
+  const rows=parseCsv(text);
+  if(!rows.length)throw new Error("ملف Google Passwords فارغ");
+  const col={};
+  rows[0].forEach((h,i)=>{
+    const key=String(h).replace(/\uFEFF/g,"").trim().toLowerCase().replace(/[\s_-]+/g,"");
+    const map={name:"name",title:"name",site:"name",sitename:"name",
+      url:"url",website:"url",weburl:"url",link:"url",
+      username:"username",user:"username",login:"username",email:"username",account:"username",
+      password:"password",pass:"password",pwd:"password",
+      note:"note",notes:"note",comment:"note"};
+    if(map[key]&&!(map[key] in col))col[map[key]]=i;
+  });
+  if(!("password" in col)||(!("url" in col)&&!("name" in col)))
+    throw new Error("هذا ليس ملف Google Passwords (CSV) — الأعمدة المتوقعة: name,url,username,password,note");
+  const stamp=now||new Date().toISOString();
+  const items=(existingItems||[]).map(it=>Object.assign({},it));
+  const byKey=new Map();
+  const register=(keys,work)=>{
+    for(const k of keys){
+      if(!byKey.has(k))byKey.set(k,[]);
+      byKey.get(k).push(work);
+    }
+  };
+  for(const it of items)
+    register(googleKeysOf(it.title,it.url,it.username),
+      {item:it,current:effectivePassword(it),isNew:false});
+  const counts={total:0,added:0,updated:0,unchanged:0,invalid:0};
+  const field=(row,key)=>(key in col&&col[key]<row.length)?row[col[key]]:"";
+  for(let r=1;r<rows.length;r++){
+    const row=rows[r].slice();
+    if(row.every(f=>!String(f).trim()))continue;
+    counts.total++;
+    if(row.length>rows[0].length){counts.invalid++;continue}
+    while(row.length<rows[0].length)row.push("");
+    const name=field(row,"name").trim(),url=field(row,"url").trim(),
+      username=field(row,"username").trim(),password=field(row,"password"),
+      note=field(row,"note").trim();
+    if(!password||(!name&&!url)){counts.invalid++;continue}
+    const keys=googleKeysOf(name,url,username);
+    const found=new Set();
+    for(const k of keys)for(const w of byKey.get(k)||[])found.add(w);
+    if(!found.size){
+      const pkg=googlePackageOf(url);
+      const title=name||(pkg?(googleDerivedDomain(pkg)||pkg):(googleHostOf(url)||url));
+      const item={id:newId(),title,url,username,password,notes:note,
+        category:"عام",favorite:false,createdAt:stamp,updatedAt:stamp};
+      items.push(item);counts.added++;
+      register(keys,{item,current:password,isNew:true});
+      continue;
+    }
+    let anyDiff=false;
+    for(const w of found)if(w.current!==password)anyDiff=true;
+    if(!anyDiff){counts.unchanged++;continue}
+    counts.updated++;
+    for(const w of found){
+      if(w.current===password)continue;
+      w.current=password;
+      w.item.password=password;
+      w.item.updatedAt=stamp;
+      if(!String(w.item.url||"").trim()&&url)w.item.url=url;
+      if(!String(w.item.notes||"").trim()&&note)w.item.notes=note;
+      if(!String(w.item.title||"").trim()&&name)w.item.title=name;
+    }
+  }
+  return {items,counts};
 }
 
 /* ---- biometric (WebAuthn PRF) wrapping: pure, testable ---- */
@@ -1418,6 +1571,7 @@ function openSettings(){
     "<button class='btn ghost' id='setExport'>⬇ تنزيل نسخة احتياطية مشفرة</button>"+
     "<button class='btn ghost' id='setImport'>⬆ استيراد نسخة احتياطية مشفرة</button>"+
     "<button class='btn ghost' id='setBwImport'>⬆ استيراد من Bitwarden (JSON)</button>"+
+    "<button class='btn ghost' id='setGoogleImport'>⬆ استيراد/تحديث من Google Passwords (CSV)</button>"+
     (usableBio()
       ?"<button class='btn danger' id='setBioDisable'>👆 إلغاء تفعيل الفتح بالبصمة</button>"
       :"<button class='btn ghost' id='setBioEnable'>👆 تفعيل الفتح بالبصمة</button>")+
@@ -1445,6 +1599,7 @@ function openSettings(){
   $("setExport").onclick=exportBackup;
   $("setImport").onclick=()=>$("importFile").click();
   $("setBwImport").onclick=()=>$("bwFile").click();
+  $("setGoogleImport").onclick=()=>$("googleFile").click();
   $("setChangeMaster").onclick=openChangeMaster;
   const sbe=$("setBioEnable");if(sbe)sbe.onclick=openEnableBiometric;
   const sbd=$("setBioDisable");
@@ -1506,6 +1661,31 @@ $("bwFile").addEventListener("change",async e=>{
     closeSheet();
     await persistVault();renderMain();
     toast("تم استيراد "+result.items.length+" عنصرًا وحفظها مشفرة — احذف ملف التصدير الآن");
+  }catch(err){toast("تعذّر الاستيراد: "+err.message,true)}
+});
+
+$("googleFile").addEventListener("change",async e=>{
+  const file=e.target.files[0];e.target.value="";
+  if(!file)return;
+  if(!vault){toast("افتح الخزنة أولًا ثم استورد",true);return}
+  try{
+    const text=await file.text();
+    const result=planGoogleImport(text,vault.items);
+    const c=result.counts;
+    const summary="من أصل "+c.total+" حسابًا في الملف: جديد "+c.added+
+      "، محدّث كلمة مروره "+c.updated+"، بدون تغيير "+c.unchanged+
+      "، تالف/ناقص "+c.invalid+". لن يُحذف أي عنصر من خزنتك.\n\n"+
+      "الملف قُرئ على جهازك فقط ولم يُرفع لأي مكان، وبعد التأكيد تُحفظ النتيجة مشفرة وتُزامَن كالمعتاد.\n\n"+
+      "⚠ مهم: ملف Google Passwords غير مشفر — احذفه نهائيًا من تليفونك بعد الاستيراد ولا ترسله لأحد.";
+    if(!c.added&&!c.updated){
+      toast("لا جديد ولا تحديث — كل الحسابات مطابقة أو تالفة. احذف الملف غير المشفر الآن",true);
+      return;
+    }
+    if(!(await confirmSheet("استيراد/تحديث من Google Passwords؟",summary,"تأكيد وحفظ مشفرًا")))return;
+    vault.items=result.items;
+    closeSheet();
+    await persistVault();renderMain();
+    toast("تم: جديد "+c.added+" ومحدّث "+c.updated+" — احذف ملف CSV غير المشفر الآن");
   }catch(err){toast("تعذّر الاستيراد: "+err.message,true)}
 });
 function openChangeMaster(){
