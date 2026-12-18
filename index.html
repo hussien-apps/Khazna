@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b2e35">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://jboqlmrbgcxdexrwkbii.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'">
+<title>خزنة | KHAZNA — كلمات المرور</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<style>
+:root{--bg:#f4f6f5;--card:#fff;--ink:#14201f;--muted:#5d6d6a;--brand:#0b2e35;--brand2:#0e4a54;--gold:#c9a227;--line:#dde5e2;--danger:#b3261e;--ok:#157347;--warn-bg:#fff4e0;--warn-ink:#7a4b00;--radius:16px}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Arabic",Tahoma,Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.55;-webkit-tap-highlight-color:transparent}
+header{background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;padding:18px 16px 14px;position:sticky;top:0;z-index:20;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+header .row{display:flex;align-items:center;gap:10px;max-width:760px;margin:0 auto}
+header h1{font-size:22px;margin:0;font-weight:800}
+header .sub{font-size:12.5px;opacity:.85}
+header .spacer{flex:1}
+main{max-width:760px;margin:0 auto;padding:16px 14px 90px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin:14px 0;box-shadow:0 1px 4px rgba(20,32,31,.05)}
+.card h2{margin:0 0 8px;font-size:18px}
+.muted{color:var(--muted);font-size:13.5px}
+.warn{background:var(--warn-bg);color:var(--warn-ink);border:1px solid #f0d9a8;border-radius:12px;padding:12px 14px;font-size:14px;margin:12px 0}
+.warn b{display:block;margin-bottom:2px}
+.err{background:#fdecea;color:var(--danger);border:1px solid #f5c6c2;border-radius:12px;padding:10px 14px;font-size:14px;margin:12px 0;display:none}
+label{display:block;font-size:13.5px;font-weight:600;margin:14px 0 5px}
+input,select,textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;font-size:16px;font-family:inherit;background:#fff;color:var(--ink)}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--brand2);border-color:transparent}
+textarea{min-height:70px;resize:vertical}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:12px;padding:12px 18px;font-size:15px;font-weight:700;font-family:inherit;cursor:pointer;background:var(--brand);color:#fff;min-height:48px}
+.btn:active{transform:scale(.98)}
+.btn.gold{background:var(--gold);color:#241c00}
+.btn.ghost{background:#eef3f1;color:var(--brand)}
+.btn.danger{background:#fdecea;color:var(--danger)}
+.btn.small{padding:8px 12px;min-height:40px;font-size:13.5px;border-radius:10px}
+.btn.block{width:100%;margin-top:16px}
+.btn[disabled]{opacity:.55;pointer-events:none}
+.linkbtn{background:none;border:0;color:var(--brand2);font-family:inherit;font-size:14px;font-weight:700;cursor:pointer;padding:8px 4px;text-decoration:underline}
+.pwrow{display:flex;gap:8px}
+.pwrow input{flex:1;min-width:0}
+.pwrow .btn{flex:none}
+.statusbar{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);margin:4px 2px 0;flex-wrap:wrap}
+.searchwrap{position:relative;margin:6px 0 4px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:8px 2px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 14px;font-size:13.5px;font-weight:600;cursor:pointer;font-family:inherit;color:var(--ink)}
+.chip.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+.item{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin:10px 0}
+.item .top{display:flex;align-items:center;gap:8px}
+.item .title{font-weight:800;font-size:16.5px;flex:1;min-width:0;overflow-wrap:anywhere}
+.cat{font-size:11.5px;background:#eef3f1;color:var(--brand2);border-radius:999px;padding:2px 9px;font-weight:700;flex:none}
+.item .meta{font-size:13.5px;color:var(--muted);margin-top:3px;overflow-wrap:anywhere}
+.item .meta a{color:var(--brand2);text-decoration:none;word-break:break-all}
+.pwline{display:flex;align-items:center;gap:8px;margin-top:10px;background:#f7f9f8;border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.pwline code{flex:1;min-width:0;font-size:15px;letter-spacing:1px;overflow-wrap:anywhere;direction:ltr;text-align:left;font-family:ui-monospace,Menlo,Consolas,monospace}
+.iconbtn{flex:none;border:0;background:#eef3f1;border-radius:9px;min-width:40px;height:40px;font-size:16px;cursor:pointer;color:var(--brand)}
+.item .actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.empty{text-align:center;color:var(--muted);padding:36px 16px}
+.empty .big{font-size:44px}
+.fab{position:fixed;bottom:22px;inset-inline-start:22px;z-index:30;background:var(--gold);color:#241c00;border:0;border-radius:999px;padding:15px 24px;font-size:16px;font-weight:800;font-family:inherit;box-shadow:0 6px 18px rgba(0,0,0,.25);cursor:pointer}
+.overlay{position:fixed;inset:0;background:rgba(10,20,19,.55);z-index:50;display:none;align-items:flex-end;justify-content:center}
+.overlay.open{display:flex}
+.sheet{background:#fff;width:100%;max-width:640px;max-height:92vh;overflow-y:auto;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom))}
+@media(min-width:640px){.overlay{align-items:center}.sheet{border-radius:20px}}
+.sheet h2{margin:0 0 4px;font-size:19px}
+.sheet .rowbtns{display:flex;gap:10px;margin-top:20px}
+.sheet .rowbtns .btn{flex:1}
+.genrow{display:flex;align-items:center;gap:12px;margin-top:8px}
+.genrow input[type=range]{flex:1;padding:0}
+.checkrow{display:flex;gap:18px;margin-top:8px;flex-wrap:wrap}
+.checkrow label{display:flex;align-items:center;gap:6px;margin:0;font-weight:500}
+.checkrow input{width:auto}
+#toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--brand);color:#fff;padding:12px 20px;border-radius:999px;font-size:14.5px;font-weight:600;opacity:0;pointer-events:none;transition:.25s;z-index:80;max-width:92vw;text-align:center}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#toast.bad{background:var(--danger)}
+.lockbtn{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:10px;padding:8px 14px;font-family:inherit;font-weight:700;font-size:13.5px;cursor:pointer}
+.settingsbtns{display:grid;gap:10px;margin-top:12px}
+.strength{height:6px;border-radius:99px;background:#e6ecea;margin-top:8px;overflow:hidden}
+.strength i{display:block;height:100%;width:0;background:var(--danger);transition:.25s;border-radius:99px}
+footer{max-width:760px;margin:0 auto;padding:0 16px 30px;color:var(--muted);font-size:12.5px;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <div>
+      <h1>🔐 خزنة</h1>
+      <div class="sub">كلمات مرورك مشفرة على جهازك — السحابة لا ترى إلا نصًا مشفرًا</div>
+    </div>
+    <div class="spacer"></div>
+    <button class="lockbtn" id="lockBtn" style="display:none">🔒 قفل</button>
+  </div>
+</header>
+<main id="app" aria-live="polite"></main>
+<footer>تشفير طرف-لطرف: PBKDF2 ‏(600 ألف تكرار) + AES-GCM-256 — كلمة السر الرئيسية لا تغادر جهازك أبدًا.</footer>
+<div class="overlay" id="overlay"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+<div id="toast" role="status"></div>
+<input type="file" id="importFile" accept=".json,application/json" style="display:none">
+
+<script>
+"use strict";
+/*PURE_START*/
+const KDF_ITERATIONS = 600000;
+function b64encode(bytes){
+  let s=""; const CH=0x8000;
+  for(let i=0;i<bytes.length;i+=CH) s+=String.fromCharCode.apply(null,bytes.subarray(i,i+CH));
+  return btoa(s);
+}
+function b64decode(str){
+  const bin=atob(str); const out=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) out[i]=bin.charCodeAt(i);
+  return out;
+}
+function newId(){
+  const b=new Uint8Array(16); crypto.getRandomValues(b);
+  return Array.from(b,x=>x.toString(16).padStart(2,"0")).join("");
+}
+async function deriveKey(password,saltBytes,iterations){
+  const base=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    {name:"PBKDF2",salt:saltBytes,iterations:iterations||KDF_ITERATIONS,hash:"SHA-256"},
+    base,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+function validateVault(v){
+  if(!v||typeof v!=="object"||!Array.isArray(v.items)) throw new Error("بيانات خزنة غير صالحة");
+  v.items=v.items.filter(it=>it&&typeof it==="object"&&typeof it.title==="string").map(it=>({
+    id:String(it.id||newId()),title:it.title,url:String(it.url||""),
+    username:String(it.username||""),password:String(it.password||""),
+    notes:String(it.notes||""),category:String(it.category||"عام"),
+    createdAt:it.createdAt||new Date().toISOString(),
+    updatedAt:it.updatedAt||it.createdAt||new Date().toISOString()}));
+  v.deleted=Array.isArray(v.deleted)?v.deleted.filter(d=>d&&d.id&&d.at):[];
+  v.version=1; v.updatedAt=v.updatedAt||new Date().toISOString();
+  return v;
+}
+async function encryptWithKey(vault,key,saltB64,iterations){
+  const iv=new Uint8Array(12); crypto.getRandomValues(iv);
+  const plain=new TextEncoder().encode(JSON.stringify(vault));
+  const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,plain);
+  return {app:"KHAZNA",kind:"encrypted-vault",version:1,
+    kdf:{name:"PBKDF2",hash:"SHA-256",iterations:iterations||KDF_ITERATIONS,salt:saltB64},
+    cipher:{name:"AES-GCM",iv:b64encode(iv)},
+    ciphertext:b64encode(new Uint8Array(ct)),
+    updatedAt:new Date().toISOString()};
+}
+async function decryptWithKey(envelope,key){
+  const pt=await crypto.subtle.decrypt(
+    {name:"AES-GCM",iv:b64decode(envelope.cipher.iv)},key,b64decode(envelope.ciphertext));
+  return validateVault(JSON.parse(new TextDecoder().decode(pt)));
+}
+function checkEnvelope(env){
+  if(!env||env.app!=="KHAZNA"||env.kind!=="encrypted-vault"||!env.kdf||!env.cipher||
+     typeof env.ciphertext!=="string"||typeof env.kdf.salt!=="string"||
+     typeof env.cipher.iv!=="string"||!(env.kdf.iterations>=100000))
+    throw new Error("ملف خزنة غير صالح");
+  return env;
+}
+async function makeEnvelope(vault,password){
+  const salt=new Uint8Array(32); crypto.getRandomValues(salt);
+  const saltB64=b64encode(salt);
+  const key=await deriveKey(password,salt,KDF_ITERATIONS);
+  const envelope=await encryptWithKey(vault,key,saltB64,KDF_ITERATIONS);
+  return {envelope,key,saltB64,iterations:KDF_ITERATIONS};
+}
+async function openEnvelope(envelope,password){
+  checkEnvelope(envelope);
+  const key=await deriveKey(password,b64decode(envelope.kdf.salt),envelope.kdf.iterations);
+  const vault=await decryptWithKey(envelope,key); /* throws on wrong password */
+  return {vault,key,saltB64:envelope.kdf.salt,iterations:envelope.kdf.iterations};
+}
+function secureRandInt(max){
+  const limit=Math.floor(4294967296/max)*max;
+  const buf=new Uint32Array(1);
+  do{ crypto.getRandomValues(buf); }while(buf[0]>=limit);
+  return buf[0]%max;
+}
+function generatePassword(length,opts){
+  opts=opts||{};
+  const lower="abcdefghijkmnpqrstuvwxyz", upper="ABCDEFGHJKLMNPQRSTUVWXYZ",
+        digits="23456789", symbols="!@#$%^&*()-_=+[]{};:,.?";
+  const sets=[lower,upper];
+  if(opts.digits!==false) sets.push(digits);
+  if(opts.symbols) sets.push(symbols);
+  const all=sets.join("");
+  const len=Math.max(8,Math.min(64,length||16));
+  const chars=sets.map(s=>s[secureRandInt(s.length)]);
+  while(chars.length<len) chars.push(all[secureRandInt(all.length)]);
+  for(let i=chars.length-1;i>0;i--){ const j=secureRandInt(i+1); [chars[i],chars[j]]=[chars[j],chars[i]]; }
+  return chars.join("");
+}
+function mergeVaults(a,b){
+  const byId=new Map();
+  for(const src of [a,b]) for(const it of (src.items||[])){
+    const cur=byId.get(it.id);
+    if(!cur||String(it.updatedAt)>String(cur.updatedAt)) byId.set(it.id,it);
+  }
+  const del=new Map();
+  for(const src of [a,b]) for(const d of (src.deleted||[])){
+    if(!del.has(d.id)||String(d.at)>String(del.get(d.id))) del.set(d.id,d.at);
+  }
+  const items=[];
+  for(const it of byId.values()){
+    const at=del.get(it.id);
+    if(at&&String(at)>=String(it.updatedAt)) continue;
+    items.push(it);
+  }
+  return validateVault({version:1,updatedAt:new Date().toISOString(),items,
+    deleted:Array.from(del,([id,at])=>({id,at}))});
+}
+function syncDecision(o){
+  if(!o.localExists&&!o.cloudExists) return "create";
+  if(o.localExists&&!o.cloudExists) return "upload";
+  if(!o.localExists&&o.cloudExists) return "download";
+  if(o.sameEnvelope) return "none";
+  if(o.localChanged&&o.cloudChanged) return "conflict";
+  if(o.cloudChanged) return "download";
+  if(o.localChanged) return "upload";
+  return "conflict"; /* differ but no sync baseline: never guess */
+}
+function envelopeHash(s){
+  let h1=5381,h2=52711;
+  for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);
+    h1=((h1<<5)+h1+c)>>>0; h2=((h2<<5)+h2+c)>>>0;}
+  return s.length+":"+h1.toString(36)+":"+h2.toString(36);
+}
+/*PURE_END*/
+
+const CLOUD_URL="https://jboqlmrbgcxdexrwkbii.supabase.co";
+const CLOUD_KEY="sb_publishable_wdtwgiiuzTRy1ZT10ny5fw_Kfse1eaU";
+const CATEGORIES=["عام","بنوك","عمل","تسوق","تواصل","أخرى"];
+const LS={env:"khazna-envelope",session:"khazna-session",meta:"khazna-meta",email:"khazna-email"};
+let session=null, meta={}, envelopeStr=null;
+let vault=null, vaultKey=null, vaultSalt=null, vaultIter=KDF_ITERATIONS;
+let screen="boot", searchQ="", filterCat="الكل", shownIds=new Set();
+let syncMsg="", syncTimer=null, uploading=false, conflictRow=null, unlockFails=0;
+let idleTimer=null, clipboardTimer=null;
+
+try{session=JSON.parse(localStorage.getItem(LS.session)||"null")}catch(e){session=null}
+try{meta=JSON.parse(localStorage.getItem(LS.meta)||"{}")}catch(e){meta={}}
+envelopeStr=localStorage.getItem(LS.env)||null;
+
+const $=id=>document.getElementById(id);
+const app=$("app");
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+let toastTimer=null;
+function toast(msg,bad){
+  const t=$("toast"); t.textContent=msg; t.className="show"+(bad?" bad":"");
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>{t.className=""},3400);
+}
+function saveSession(){try{
+  if(session)localStorage.setItem(LS.session,JSON.stringify(session));
+  else localStorage.removeItem(LS.session);}catch(e){}}
+function saveMeta(){try{localStorage.setItem(LS.meta,JSON.stringify(meta))}catch(e){}}
+function saveEnvelopeLocal(str){envelopeStr=str;try{
+  if(str)localStorage.setItem(LS.env,str);else localStorage.removeItem(LS.env);}catch(e){}}
+function fmtDate(iso){
+  if(!iso)return "لا توجد بعد";
+  const d=new Date(iso); if(isNaN(d))return String(iso).slice(0,16).replace("T"," ");
+  return d.toLocaleString("ar-EG-u-nu-latn",{day:"numeric",month:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
+}
+function setSync(msg){syncMsg=msg;const el=$("syncStatus");if(el)el.textContent=msg}
+
+/* ---------- Supabase REST (same account as MIZAN) ---------- */
+function cloudErrMsg(status,body){
+  const m=(body&&(body.msg||body.message||body.error_description||body.error))||"";
+  if(/invalid login credentials/i.test(m))return "الإيميل أو الباسورد غير صحيح — أو لم تؤكّد إيميلك بعد.";
+  if(/email not confirmed/i.test(m))return "لم تؤكّد إيميلك بعد — اضغط رابط التأكيد في رسالة الإيميل ثم سجّل دخولك.";
+  if(/already registered|already exists/i.test(m))return "يوجد حساب بهذا الإيميل بالفعل — سجّل دخولك بدل إنشاء حساب.";
+  if(/password/i.test(m)&&/least|short|weak/i.test(m))return "باسورد الحساب قصير — 6 أحرف على الأقل.";
+  if(/rate limit|too many/i.test(m))return "محاولات كثيرة — انتظر دقائق ثم حاول مرة أخرى.";
+  if(status===401||status===403)return "انتهت جلسة الدخول — سجّل دخولك مرة أخرى.";
+  if(status===404)return "جدول الخزنة غير مهيأ بعد في السحابة — أخبر ياسمين لإكمال الإعداد.";
+  return m||("تعذّر الاتصال بالسحابة (رمز "+status+") — خزنتك المحلية سليمة.");
+}
+async function cloudFetch(path,opts,useAuth){
+  opts=opts||{};
+  const headers=Object.assign({"apikey":CLOUD_KEY,"Content-Type":"application/json"},opts.headers||{});
+  if(useAuth&&session)headers["Authorization"]="Bearer "+session.access_token;
+  let res;
+  try{res=await fetch(CLOUD_URL+path,Object.assign({},opts,{headers}))}
+  catch(e){const err=new Error("offline");err.offline=true;throw err}
+  let body=null;const text=await res.text();
+  if(text){try{body=JSON.parse(text)}catch(e){body=null}}
+  if(!res.ok){const err=new Error(cloudErrMsg(res.status,body));err.status=res.status;throw err}
+  return body;
+}
+async function ensureFresh(){
+  if(!session)return false;
+  const exp=(session.expires_at||0)*1000;
+  if(exp&&exp-Date.now()>60000)return true;
+  if(!session.refresh_token)return false;
+  try{
+    const body=await cloudFetch("/auth/v1/token?grant_type=refresh_token",
+      {method:"POST",body:JSON.stringify({refresh_token:session.refresh_token})});
+    if(body&&body.access_token){
+      session={access_token:body.access_token,refresh_token:body.refresh_token||session.refresh_token,
+        expires_at:body.expires_at,user:body.user||session.user};
+      saveSession();return true;
+    }
+  }catch(e){if(e.offline)throw e}
+  return false;
+}
+async function fetchCloudRow(){
+  if(!(await ensureFresh()))throw new Error("انتهت جلسة الدخول — سجّل دخولك مرة أخرى.");
+  const rows=await cloudFetch("/rest/v1/khazna_vault?select=data,updated_at&user_id=eq."+
+    encodeURIComponent(session.user.id),{method:"GET"},true);
+  return Array.isArray(rows)&&rows.length?rows[0]:null;
+}
+async function pushEnvelope(str){
+  if(!(await ensureFresh()))throw new Error("انتهت جلسة الدخول — سجّل دخولك مرة أخرى.");
+  const now=new Date().toISOString();
+  const rows=await cloudFetch("/rest/v1/khazna_vault?on_conflict=user_id",{
+    method:"POST",
+    headers:{"Prefer":"resolution=merge-duplicates,return=representation"},
+    body:JSON.stringify({user_id:session.user.id,data:str,updated_at:now})},true);
+  const stored=Array.isArray(rows)&&rows.length?rows[0].updated_at:now;
+  meta={userId:session.user.id,lastSyncedUpdatedAt:stored,
+    lastSyncedHash:envelopeHash(str),pending:false};
+  saveMeta();conflictRow=null;
+  setSync("✅ متزامنة — آخر حفظ سحابي "+fmtDate(stored));
+  return stored;
+}
+function localChanged(){
+  if(!envelopeStr)return false;
+  if(meta.pending)return true;
+  if(!meta.lastSyncedHash)return true;
+  return envelopeHash(envelopeStr)!==meta.lastSyncedHash;
+}
+async function uploadVault(force){
+  if(!session||!envelopeStr||uploading)return false;
+  uploading=true;setSync("⏳ جارٍ المزامنة…");
+  try{
+    if(!force){
+      const row=await fetchCloudRow();
+      if(row&&row.data!==envelopeStr&&row.updated_at!==meta.lastSyncedUpdatedAt){
+        conflictRow=row;
+        setSync("⚠ تعارض مزامنة — اختر الحل، لم يُمسح شيء.");
+        if(vault)openConflict(row);
+        return false;
+      }
+    }
+    await pushEnvelope(envelopeStr);
+    return true;
+  }catch(err){
+    meta.pending=true;saveMeta();
+    setSync(err.offline?"📴 غير متصل — ستُزامَن الخزنة عند عودة النت."
+      :"⚠ تعذّرت المزامنة: "+err.message);
+    if(force)throw err;
+    return false;
+  }finally{uploading=false}
+}
+function scheduleSync(){
+  meta.pending=true;saveMeta();
+  if(!session){setSync("محفوظة على هذا الجهاز — سجّل دخولك للمزامنة.");return}
+  if(conflictRow){setSync("⚠ تعارض مزامنة — اختر الحل، لم يُمسح شيء.");return}
+  setSync("⏳ تغييرات جديدة — ستُزامَن خلال لحظات…");
+  clearTimeout(syncTimer);
+  syncTimer=setTimeout(()=>uploadVault(false),1500);
+}
+async function persistVault(){
+  vault.updatedAt=new Date().toISOString();
+  const env=await encryptWithKey(vault,vaultKey,vaultSalt,vaultIter);
+  saveEnvelopeLocal(JSON.stringify(env));
+  scheduleSync();
+}
+async function adoptCloudEnvelope(row,note){
+  checkEnvelope(JSON.parse(row.data));
+  saveEnvelopeLocal(row.data);
+  meta={userId:session?session.user.id:meta.userId,
+    lastSyncedUpdatedAt:row.updated_at,lastSyncedHash:envelopeHash(row.data),pending:false};
+  saveMeta();conflictRow=null;
+  if(vault&&vaultKey){
+    try{
+      vault=await decryptWithKey(JSON.parse(row.data),vaultKey);
+      const env=JSON.parse(row.data);vaultSalt=env.kdf.salt;vaultIter=env.kdf.iterations;
+      setSync("✅ تم تحديث الخزنة من السحابة — "+fmtDate(row.updated_at));
+      render();toast(note||"تم تحديث الخزنة من السحابة");return;
+    }catch(e){/* master password differs on other device: lock and ask */}
+  }
+  lockVault(false);
+  screen="unlock";render();
+  toast("وصلت نسخة أحدث من السحابة — أدخل كلمة السر الرئيسية لفتحها");
+}
+async function syncNow(reason){
+  if(!session)return;
+  if((reason==="visible"||reason==="online")&&$("overlay").classList.contains("open"))return;
+  if(meta.userId&&meta.userId!==session.user.id){meta={userId:session.user.id};saveMeta()}
+  setSync("⏳ جارٍ فحص النسخة السحابية…");
+  let row;
+  try{row=await fetchCloudRow()}
+  catch(err){
+    setSync(err.offline?"📴 غير متصل — خزنتك المحلية سليمة.":"⚠ "+err.message);
+    if(!envelopeStr&&screen==="boot"){screen="auth";render()}
+    return;
+  }
+  const decision=syncDecision({
+    localExists:!!envelopeStr,cloudExists:!!row,
+    sameEnvelope:!!row&&row.data===envelopeStr,
+    localChanged:localChanged(),
+    cloudChanged:!!row&&row.updated_at!==meta.lastSyncedUpdatedAt});
+  if(decision==="create"){screen="create";render();return}
+  if(decision==="none"){
+    meta={userId:session.user.id,lastSyncedUpdatedAt:row.updated_at,
+      lastSyncedHash:envelopeHash(envelopeStr),pending:false};
+    saveMeta();conflictRow=null;
+    setSync("✅ متزامنة — آخر حفظ سحابي "+fmtDate(row.updated_at));
+    if(screen==="boot"){screen="unlock";render()}
+  }else if(decision==="upload"){
+    if(screen==="boot"){screen="unlock";render()}
+    await uploadVault(false);
+  }else if(decision==="download"){
+    await adoptCloudEnvelope(row);
+  }else{
+    conflictRow=row;
+    setSync("⚠ تعارض مزامنة — اختر الحل، لم يُمسح شيء.");
+    if(screen==="boot"){screen="unlock";render()}
+    if(vault)openConflict(row);
+    else toast("يوجد تعارض مزامنة — افتح الخزنة أولًا ثم اختر الحل",true);
+  }
+  if(screen==="main")render();
+}
+
+/* ---------- modal helpers ---------- */
+function openSheet(html){$("sheet").innerHTML=html;$("overlay").classList.add("open")}
+function closeSheet(){$("overlay").classList.remove("open");$("sheet").innerHTML=""}
+$("overlay").addEventListener("click",e=>{if(e.target===$("overlay"))closeSheet()});
+function confirmSheet(title,text,okLabel){
+  return new Promise(resolve=>{
+    openSheet("<h2>"+esc(title)+"</h2><p class='muted'>"+esc(text)+"</p>"+
+      "<div class='rowbtns'><button class='btn ghost' id='cfNo'>إلغاء</button>"+
+      "<button class='btn' id='cfYes'>"+esc(okLabel||"تأكيد")+"</button></div>");
+    $("cfNo").onclick=()=>{closeSheet();resolve(false)};
+    $("cfYes").onclick=()=>{closeSheet();resolve(true)};
+  });
+}
+async function copyText(text,label){
+  try{
+    await navigator.clipboard.writeText(text);
+    toast("تم نسخ "+label+" — ستُمسح الحافظة بعد 30 ثانية");
+    clearTimeout(clipboardTimer);
+    clipboardTimer=setTimeout(async()=>{
+      try{await navigator.clipboard.writeText("")}catch(e){}
+    },30000);
+  }catch(e){toast("تعذّر النسخ تلقائيًا — انسخه يدويًا",true)}
+}
+function pwField(id,label,autocomplete,placeholder){
+  return "<label for='"+id+"'>"+esc(label)+"</label><div class='pwrow'>"+
+    "<input id='"+id+"' type='password' autocomplete='"+autocomplete+"' placeholder='"+esc(placeholder||"")+"'>"+
+    "<button type='button' class='iconbtn' data-show='"+id+"' title='إظهار/إخفاء' aria-label='إظهار أو إخفاء'>👁</button></div>";
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-show]");
+  if(b){const inp=$(b.getAttribute("data-show"));
+    if(inp)inp.type=inp.type==="password"?"text":"password";}
+});
+function strengthScore(pw){
+  let s=0;
+  if(pw.length>=8)s++; if(pw.length>=12)s++; if(pw.length>=16)s++;
+  if(/[a-z]/.test(pw)&&/[A-Z]/.test(pw))s++;
+  if(/\d/.test(pw))s++; if(/[^A-Za-z0-9]/.test(pw))s++;
+  return Math.min(s,6);
+}
+function bindStrength(inputId,barId){
+  const inp=$(inputId),bar=$(barId); if(!inp||!bar)return;
+  inp.addEventListener("input",()=>{
+    const s=strengthScore(inp.value);
+    bar.style.width=(s/6*100)+"%";
+    bar.style.background=s<=2?"var(--danger)":s<=4?"#e0a100":"var(--ok)";
+  });
+}
+const MASTER_WARN="<div class='warn'><b>⚠ تحذير مهم جدًا</b>"+
+  "لو نسيت كلمة السر الرئيسية فلن يستطيع أحد استرجاع خزنتك أبدًا — لا نحن ولا السحابة — لأن التشفير يتم على جهازك فقط. "+
+  "اختر كلمة سر قوية تحفظها جيدًا، ويفضل كتابتها في مكان آمن خارج التليفون.</div>";
+
+/* ---------- screens ---------- */
+function render(){
+  $("lockBtn").style.display=vault?"":"none";
+  if(screen==="auth")return renderAuth();
+  if(screen==="create")return renderCreate();
+  if(screen==="unlock")return renderUnlock();
+  if(screen==="main")return renderMain();
+  app.innerHTML="<div class='card'><p class='muted'>جارٍ فتح الخزنة…</p></div>";
+}
+function renderAuth(){
+  const lastEmail=localStorage.getItem(LS.email)||"";
+  app.innerHTML=
+  "<div class='card'><h2>تسجيل الدخول</h2>"+
+  "<p class='muted'>سجّل دخولك بنفس إيميل وباسورد حساب ميزان، لتتزامن خزنتك المشفرة على أي جهاز. "+
+  "باسورد الحساب وحده لا يفتح الخزنة — ستحتاج أيضًا كلمة السر الرئيسية.</p>"+
+  "<div class='err' id='authErr'></div>"+
+  "<label for='email'>الإيميل</label>"+
+  "<input id='email' type='email' autocomplete='email' dir='ltr' style='text-align:left' value='"+esc(lastEmail)+"' placeholder='example@mail.com'>"+
+  pwField("acctPw","باسورد الحساب","current-password")+
+  "<button class='btn block' id='loginBtn'>تسجيل الدخول</button>"+
+  "<div style='display:flex;justify-content:space-between;flex-wrap:wrap;margin-top:6px'>"+
+  "<button class='linkbtn' id='signupBtn'>إنشاء حساب جديد</button>"+
+  "<button class='linkbtn' id='recoverBtn'>نسيت باسورد الحساب</button></div>"+
+  (envelopeStr?"<button class='btn ghost block' id='localOnlyBtn'>فتح الخزنة المحلية على هذا الجهاز بدون دخول</button>":"")+
+  "</div>"+MASTER_WARN;
+  const err=m=>{const e=$("authErr");e.textContent=m;e.style.display="block"};
+  const creds=()=>{
+    const email=$("email").value.trim().toLowerCase(),password=$("acctPw").value;
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new Error("أدخل إيميلًا صحيحًا");
+    if(password.length<6)throw new Error("باسورد الحساب 6 أحرف على الأقل");
+    localStorage.setItem(LS.email,email);
+    return {email,password};
+  };
+  $("loginBtn").onclick=async()=>{
+    try{
+      const c=creds();$("loginBtn").disabled=true;
+      const body=await cloudFetch("/auth/v1/token?grant_type=password",
+        {method:"POST",body:JSON.stringify(c)});
+      if(!body||!body.access_token)throw new Error("تعذّر تسجيل الدخول — حاول مرة أخرى.");
+      session={access_token:body.access_token,refresh_token:body.refresh_token,
+        expires_at:body.expires_at,user:body.user};
+      saveSession();toast("تم تسجيل الدخول");
+      screen="boot";render();await syncNow("login");
+      if(screen==="boot"){screen=envelopeStr?"unlock":"create";render()}
+    }catch(e){err(e.offline?"لا يوجد اتصال بالنت — جرّب فتح الخزنة المحلية إن وُجدت.":e.message)}
+    finally{const b=$("loginBtn");if(b)b.disabled=false}
+  };
+  $("signupBtn").onclick=async()=>{
+    try{
+      const c=creds();
+      const body=await cloudFetch("/auth/v1/signup",{method:"POST",body:JSON.stringify(c)});
+      if(body&&body.access_token){
+        session={access_token:body.access_token,refresh_token:body.refresh_token,
+          expires_at:body.expires_at,user:body.user};
+        saveSession();toast("تم إنشاء الحساب وتسجيل الدخول");
+        screen="boot";render();await syncNow("signup");
+        if(screen==="boot"){screen=envelopeStr?"unlock":"create";render()}
+        return;
+      }
+      if(body&&body.user&&Array.isArray(body.user.identities)&&!body.user.identities.length)
+        throw new Error("يوجد حساب بهذا الإيميل بالفعل — سجّل دخولك بدل إنشاء حساب.");
+      toast("تم إنشاء الحساب — افتح إيميلك واضغط رابط التأكيد، ثم سجّل دخولك هنا.");
+    }catch(e){err(e.offline?"لا يوجد اتصال بالنت.":e.message)}
+  };
+  $("recoverBtn").onclick=async()=>{
+    try{
+      const email=$("email").value.trim().toLowerCase();
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new Error("اكتب إيميلك أولًا");
+      await cloudFetch("/auth/v1/recover",{method:"POST",body:JSON.stringify({email})});
+      toast("أرسلنا رابط إعادة تعيين باسورد الحساب إلى إيميلك إن كان مسجلًا.");
+    }catch(e){err(e.offline?"لا يوجد اتصال بالنت.":e.message)}
+  };
+  const lo=$("localOnlyBtn");
+  if(lo)lo.onclick=()=>{screen="unlock";render()};
+  $("acctPw").addEventListener("keydown",e=>{if(e.key==="Enter")$("loginBtn").click()});
+}
+function renderCreate(){
+  app.innerHTML=
+  "<div class='card'><h2>إنشاء خزنتك</h2>"+
+  "<p class='muted'>اختر <b>كلمة سر رئيسية</b> خاصة بالخزنة، مختلفة عن باسورد الإيميل. "+
+  "بها تُشفَّر كلمات مرورك على جهازك قبل أي مزامنة، ولا تغادر جهازك أبدًا.</p>"+
+  MASTER_WARN+
+  "<div class='err' id='createErr'></div>"+
+  pwField("master1","كلمة السر الرئيسية (12 حرفًا على الأقل يُفضَّل)","new-password")+
+  "<div class='strength'><i id='strengthBar'></i></div>"+
+  pwField("master2","تأكيد كلمة السر الرئيسية","new-password")+
+  "<button class='btn gold block' id='createBtn'>إنشاء الخزنة</button></div>";
+  bindStrength("master1","strengthBar");
+  $("createBtn").onclick=async()=>{
+    const err=m=>{const e=$("createErr");e.textContent=m;e.style.display="block"};
+    const p1=$("master1").value,p2=$("master2").value;
+    if(p1.length<8)return err("كلمة السر الرئيسية 8 أحرف على الأقل — والأفضل 12 أو أكثر.");
+    if(p1!==p2)return err("تأكيد كلمة السر لا يطابق كلمة السر الرئيسية.");
+    $("createBtn").disabled=true;$("createBtn").textContent="جارٍ إنشاء الخزنة وتشفيرها…";
+    try{
+      vault=validateVault({version:1,updatedAt:new Date().toISOString(),items:[],deleted:[]});
+      const made=await makeEnvelope(vault,p1);
+      vaultKey=made.key;vaultSalt=made.saltB64;vaultIter=made.iterations;
+      saveEnvelopeLocal(JSON.stringify(made.envelope));
+      meta.pending=true;saveMeta();
+      screen="main";render();resetIdle();
+      toast("تم إنشاء خزنتك — أضف أول كلمة سر");
+      if(session)uploadVault(false);
+    }catch(e){err("تعذّر إنشاء الخزنة: "+e.message);$("createBtn").disabled=false}
+  };
+}
+function renderUnlock(){
+  app.innerHTML=
+  "<div class='card'><h2>🔒 الخزنة مقفلة</h2>"+
+  "<p class='muted'>أدخل كلمة السر الرئيسية لفتح الخزنة على هذا الجهاز.</p>"+
+  (syncMsg?"<p class='muted' id='syncStatus'>"+esc(syncMsg)+"</p>":"<p class='muted' id='syncStatus'></p>")+
+  "<div class='err' id='unlockErr'></div>"+
+  pwField("masterPw","كلمة السر الرئيسية","current-password")+
+  "<button class='btn block' id='unlockBtn'>فتح الخزنة</button>"+
+  (session?"<button class='btn ghost block' id='logoutBtn2'>تسجيل خروج الحساب</button>"
+          :"<button class='btn ghost block' id='toAuthBtn'>تسجيل دخول الحساب للمزامنة</button>")+
+  "</div>"+MASTER_WARN;
+  const err=m=>{const e=$("unlockErr");e.textContent=m;e.style.display="block"};
+  $("unlockBtn").onclick=async()=>{
+    const pw=$("masterPw").value;
+    if(!pw)return err("أدخل كلمة السر الرئيسية");
+    $("unlockBtn").disabled=true;$("unlockBtn").textContent="جارٍ فك التشفير…";
+    try{
+      const opened=await openEnvelope(JSON.parse(envelopeStr),pw);
+      vault=opened.vault;vaultKey=opened.key;vaultSalt=opened.saltB64;vaultIter=opened.iterations;
+      unlockFails=0;screen="main";render();resetIdle();
+      if(conflictRow)openConflict(conflictRow);
+      else if(session)syncNow("unlock");
+    }catch(e){
+      unlockFails++;
+      err("كلمة السر الرئيسية غير صحيحة — حاول مرة أخرى.");
+      await new Promise(r=>setTimeout(r,Math.min(1000*unlockFails,5000)));
+      const b=$("unlockBtn");if(b){b.disabled=false;b.textContent="فتح الخزنة"}
+    }
+  };
+  $("masterPw").addEventListener("keydown",e=>{if(e.key==="Enter")$("unlockBtn").click()});
+  const lo=$("logoutBtn2");if(lo)lo.onclick=logout;
+  const ta=$("toAuthBtn");if(ta)ta.onclick=()=>{screen="auth";render()};
+  setTimeout(()=>{const i=$("masterPw");if(i)i.focus()},60);
+}
+function safeUrl(u){
+  if(!u)return "";
+  const t=u.trim();
+  if(/^https?:\/\//i.test(t))return t;
+  if(/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(t))return "https://"+t;
+  return "";
+}
+function renderMain(){
+  const cats=["الكل"].concat(CATEGORIES);
+  const q=searchQ.trim().toLowerCase();
+  const items=vault.items.filter(it=>{
+    if(filterCat!=="الكل"&&it.category!==filterCat)return false;
+    if(!q)return true;
+    return [it.title,it.username,it.url,it.category,it.notes]
+      .join(" ").toLowerCase().includes(q);
+  }).sort((a,b)=>a.title.localeCompare(b.title,"ar"));
+  let html="<div class='statusbar'><span id='syncStatus'>"+esc(syncMsg||
+    (session?"متزامنة عبر حسابك":"محلية فقط — سجّل دخولك للمزامنة"))+"</span>"+
+    "<button class='linkbtn' id='syncBtn'>مزامنة الآن</button>"+
+    "<button class='linkbtn' id='settingsBtn'>⚙ الإعدادات والنسخ الاحتياطي</button></div>"+
+    "<div class='searchwrap'><input id='search' type='search' placeholder='ابحث عن موقع أو حساب…' value='"+esc(searchQ)+"' autocomplete='off'></div>"+
+    "<div class='chips'>"+cats.map(c=>"<button class='chip"+(c===filterCat?" on":"")+
+      "' data-cat='"+esc(c)+"'>"+esc(c)+"</button>").join("")+"</div>";
+  if(!vault.items.length){
+    html+="<div class='empty'><div class='big'>🔐</div><p>خزنتك فارغة بعد.<br>دوس «+ إضافة» لحفظ أول كلمة سر.</p></div>";
+  }else if(!items.length){
+    html+="<div class='empty'><p>لا نتائج مطابقة لبحثك.</p></div>";
+  }
+  for(const it of items){
+    const url=safeUrl(it.url);
+    const shown=shownIds.has(it.id);
+    html+="<div class='item'><div class='top'><div class='title'>"+esc(it.title)+"</div>"+
+      "<span class='cat'>"+esc(it.category)+"</span></div>";
+    if(it.username)html+="<div class='meta'>👤 "+esc(it.username)+"</div>";
+    if(url)html+="<div class='meta'>🔗 <a href='"+esc(url)+"' target='_blank' rel='noopener noreferrer'>"+esc(it.url)+"</a></div>";
+    else if(it.url)html+="<div class='meta'>🔗 "+esc(it.url)+"</div>";
+    html+="<div class='pwline'><code>"+(shown?esc(it.password):"••••••••••")+"</code>"+
+      "<button class='iconbtn' data-act='show' data-id='"+it.id+"' title='إظهار/إخفاء' aria-label='إظهار أو إخفاء كلمة السر'>"+(shown?"🙈":"👁")+"</button>"+
+      "<button class='iconbtn' data-act='copypw' data-id='"+it.id+"' title='نسخ كلمة السر' aria-label='نسخ كلمة السر'>📋</button></div>";
+    if(it.notes)html+="<div class='meta' style='margin-top:8px'>📝 "+esc(it.notes)+"</div>";
+    html+="<div class='actions'>"+
+      (it.username?"<button class='btn ghost small' data-act='copyuser' data-id='"+it.id+"'>نسخ اسم المستخدم</button>":"")+
+      "<button class='btn ghost small' data-act='edit' data-id='"+it.id+"'>✏ تعديل</button>"+
+      "<button class='btn danger small' data-act='del' data-id='"+it.id+"'>حذف</button></div></div>";
+  }
+  html+="<button class='fab' id='addBtn'>+ إضافة</button>";
+  app.innerHTML=html;
+  $("search").addEventListener("input",e=>{
+    searchQ=e.target.value;const pos=e.target.selectionStart;
+    renderMain();const s=$("search");s.focus();s.setSelectionRange(pos,pos);
+  });
+  app.querySelectorAll("[data-cat]").forEach(b=>b.onclick=()=>{filterCat=b.dataset.cat;renderMain()});
+  $("addBtn").onclick=()=>openItemForm(null);
+  $("settingsBtn").onclick=openSettings;
+  $("syncBtn").onclick=async()=>{
+    if(!session){toast("سجّل دخولك أولًا من الإعدادات للمزامنة",true);openSettings();return}
+    await syncNow("manual");if(screen==="main")renderMain();
+  };
+  app.querySelectorAll("[data-act]").forEach(b=>b.onclick=async()=>{
+    const it=vault.items.find(x=>x.id===b.dataset.id);if(!it)return;
+    const act=b.dataset.act;
+    if(act==="show"){shownIds.has(it.id)?shownIds.delete(it.id):shownIds.add(it.id);renderMain()}
+    else if(act==="copypw")copyText(it.password,"كلمة السر");
+    else if(act==="copyuser")copyText(it.username,"اسم المستخدم");
+    else if(act==="edit")openItemForm(it);
+    else if(act==="del"){
+      if(await confirmSheet("حذف «"+it.title+"»؟",
+        "سيُحذف هذا العنصر من الخزنة ومن كل أجهزتك عند المزامنة.","حذف")){
+        vault.items=vault.items.filter(x=>x.id!==it.id);
+        vault.deleted.push({id:it.id,at:new Date().toISOString()});
+        shownIds.delete(it.id);
+        await persistVault();renderMain();toast("تم الحذف");
+      }
+    }
+  });
+}
+function openItemForm(it){
+  const isNew=!it;
+  it=it||{title:"",url:"",username:"",password:"",notes:"",category:"عام"};
+  openSheet("<h2>"+(isNew?"إضافة كلمة سر":"تعديل «"+esc(it.title)+"»")+"</h2>"+
+    "<label for='fTitle'>اسم الموقع / الخدمة *</label>"+
+    "<input id='fTitle' value='"+esc(it.title)+"' placeholder='مثال: البنك، البريد، انستجرام' autocomplete='off'>"+
+    "<label for='fCat'>التصنيف</label><select id='fCat'>"+
+      CATEGORIES.map(c=>"<option"+(c===it.category?" selected":"")+">"+c+"</option>").join("")+"</select>"+
+    "<label for='fUrl'>الرابط</label>"+
+    "<input id='fUrl' dir='ltr' style='text-align:left' value='"+esc(it.url)+"' placeholder='example.com' autocomplete='off'>"+
+    "<label for='fUser'>اسم المستخدم / الإيميل</label>"+
+    "<input id='fUser' value='"+esc(it.username)+"' autocomplete='off'>"+
+    pwField("fPw","كلمة السر","new-password")+
+    "<div class='genrow'><span class='muted'>طول المولّد: <b id='genLenVal'>16</b></span>"+
+    "<input type='range' id='genLen' min='12' max='32' value='16'>"+
+    "<button type='button' class='btn ghost small' id='genBtn'>🎲 توليد قوية</button></div>"+
+    "<div class='checkrow'><label><input type='checkbox' id='genDigits' checked> أرقام</label>"+
+    "<label><input type='checkbox' id='genSymbols' checked> رموز</label></div>"+
+    "<label for='fNotes'>ملاحظات</label><textarea id='fNotes'>"+esc(it.notes)+"</textarea>"+
+    "<div class='err' id='formErr'></div>"+
+    "<div class='rowbtns'><button class='btn ghost' id='formCancel'>إلغاء</button>"+
+    "<button class='btn gold' id='formSave'>حفظ مشفرًا</button></div>");
+  $("fPw").value=it.password;
+  $("genLen").addEventListener("input",e=>$("genLenVal").textContent=e.target.value);
+  $("genBtn").onclick=()=>{
+    $("fPw").value=generatePassword(Number($("genLen").value),
+      {digits:$("genDigits").checked,symbols:$("genSymbols").checked});
+    $("fPw").type="text";
+    toast("تم توليد كلمة سر قوية — احفظها في الخزنة وغيّرها في الموقع نفسه");
+  };
+  $("formCancel").onclick=closeSheet;
+  $("formSave").onclick=async()=>{
+    const title=$("fTitle").value.trim();
+    if(!title){const e=$("formErr");e.textContent="اكتب اسم الموقع أو الخدمة";e.style.display="block";return}
+    const now=new Date().toISOString();
+    const data={title,category:$("fCat").value,url:$("fUrl").value.trim(),
+      username:$("fUser").value.trim(),password:$("fPw").value,
+      notes:$("fNotes").value.trim(),updatedAt:now};
+    if(isNew)vault.items.push(Object.assign({id:newId(),createdAt:now},data));
+    else Object.assign(it,data);
+    closeSheet();
+    await persistVault();renderMain();
+    toast(isNew?"تمت الإضافة والتشفير":"تم الحفظ والتشفير");
+  };
+  setTimeout(()=>$("fTitle").focus(),60);
+}
+function openSettings(){
+  openSheet("<h2>⚙ الإعدادات والنسخ الاحتياطي</h2>"+
+    "<p class='muted' id='syncStatus'>"+esc(syncMsg||"")+"</p>"+
+    "<p class='muted'>الحساب: "+(session?esc(session.user&&session.user.email||"مسجل الدخول"):"غير مسجل — الخزنة محلية فقط")+
+    "<br>آخر حفظ سحابي: "+esc(fmtDate(meta.lastSyncedUpdatedAt))+
+    "<br>القفل التلقائي بعد 5 دقائق خمول. النسخة الاحتياطية المنزّلة مشفرة بنفس كلمة السر الرئيسية.</p>"+
+    "<div class='settingsbtns'>"+
+    (session?"<button class='btn ghost' id='setSync'>☁ مزامنة الآن</button>"
+            :"<button class='btn' id='setLogin'>تسجيل دخول الحساب للمزامنة</button>")+
+    "<button class='btn ghost' id='setExport'>⬇ تنزيل نسخة احتياطية مشفرة</button>"+
+    "<button class='btn ghost' id='setImport'>⬆ استيراد نسخة احتياطية مشفرة</button>"+
+    "<button class='btn ghost' id='setChangeMaster'>🔑 تغيير كلمة السر الرئيسية</button>"+
+    "<button class='btn ghost' id='setLock'>🔒 قفل الخزنة الآن</button>"+
+    (session?"<button class='btn danger' id='setLogout'>تسجيل خروج الحساب</button>":"")+
+    "<button class='btn' id='setClose'>إغلاق</button></div>"+MASTER_WARN);
+  $("setClose").onclick=closeSheet;
+  $("setLock").onclick=()=>{closeSheet();lockVault(true)};
+  $("setExport").onclick=exportBackup;
+  $("setImport").onclick=()=>$("importFile").click();
+  $("setChangeMaster").onclick=openChangeMaster;
+  const ss=$("setSync");if(ss)ss.onclick=async()=>{closeSheet();await syncNow("manual");if(screen==="main")renderMain()};
+  const sl=$("setLogin");if(sl)sl.onclick=()=>{closeSheet();lockVault(false);screen="auth";render()};
+  const so=$("setLogout");if(so)so.onclick=async()=>{closeSheet();await logout()};
+}
+function exportBackup(){
+  if(!envelopeStr){toast("لا توجد خزنة بعد",true);return}
+  const blob=new Blob([JSON.stringify(JSON.parse(envelopeStr),null,2)],{type:"application/json"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download="khazna-backup-"+new Date().toISOString().slice(0,10)+".json";
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  toast("تم تنزيل النسخة المشفرة — احفظها في مكان آمن");
+}
+$("importFile").addEventListener("change",async e=>{
+  const file=e.target.files[0];e.target.value="";
+  if(!file)return;
+  try{
+    const text=await file.text();
+    const env=checkEnvelope(JSON.parse(text));
+    if(!(await confirmSheet("استيراد نسخة احتياطية؟",
+      "ستحل النسخة المستوردة محل خزنة هذا الجهاز، وستحتاج كلمة سرها الرئيسية لفتحها، "+
+      "وبعد فتحها ستُزامَن إلى السحابة (مع فحص أي تعارض أولًا).","استيراد")))
+      return;
+    closeSheet();
+    saveEnvelopeLocal(JSON.stringify(env));
+    meta.pending=true;saveMeta();
+    lockVault(false);screen="unlock";render();
+    toast("تم الاستيراد — أدخل كلمة السر الرئيسية الخاصة بهذه النسخة");
+  }catch(err){toast("ملف غير صالح: "+err.message,true)}
+});
+function openChangeMaster(){
+  openSheet("<h2>تغيير كلمة السر الرئيسية</h2>"+
+    "<p class='muted'>ستُعاد تشفير الخزنة كلها بالكلمة الجديدة وتُزامَن. "+
+    "بعد التغيير ستحتاج الكلمة الجديدة على كل أجهزتك.</p>"+MASTER_WARN+
+    "<div class='err' id='cmErr'></div>"+
+    pwField("cm1","كلمة السر الرئيسية الجديدة","new-password")+
+    "<div class='strength'><i id='cmBar'></i></div>"+
+    pwField("cm2","تأكيد الكلمة الجديدة","new-password")+
+    "<div class='rowbtns'><button class='btn ghost' id='cmCancel'>إلغاء</button>"+
+    "<button class='btn gold' id='cmSave'>تغيير وتشفير</button></div>");
+  bindStrength("cm1","cmBar");
+  $("cmCancel").onclick=closeSheet;
+  $("cmSave").onclick=async()=>{
+    const err=m=>{const e=$("cmErr");e.textContent=m;e.style.display="block"};
+    const p1=$("cm1").value,p2=$("cm2").value;
+    if(p1.length<8)return err("8 أحرف على الأقل — والأفضل 12 أو أكثر.");
+    if(p1!==p2)return err("التأكيد لا يطابق الكلمة الجديدة.");
+    $("cmSave").disabled=true;
+    try{
+      if(session){
+        const row=await fetchCloudRow();
+        if(row&&row.data!==envelopeStr&&row.updated_at!==meta.lastSyncedUpdatedAt){
+          conflictRow=row;closeSheet();openConflict(row);
+          toast("حل تعارض المزامنة أولًا ثم غيّر كلمة السر",true);return;
+        }
+      }
+      const made=await makeEnvelope(vault,p1);
+      vaultKey=made.key;vaultSalt=made.saltB64;vaultIter=made.iterations;
+      saveEnvelopeLocal(JSON.stringify(made.envelope));
+      meta.pending=true;saveMeta();closeSheet();
+      toast("تم تغيير كلمة السر الرئيسية وإعادة التشفير");
+      if(session)uploadVault(false);renderMain();
+    }catch(e){err(e.offline?"لا يوجد اتصال — لم يتغير شيء.":e.message);
+      const b=$("cmSave");if(b)b.disabled=false}
+  };
+}
+function askMasterPassword(text){
+  return new Promise(resolve=>{
+    openSheet("<h2>كلمة السر الرئيسية</h2><p class='muted'>"+esc(text)+"</p>"+
+      pwField("askPw","كلمة السر الرئيسية","current-password")+
+      "<div class='rowbtns'><button class='btn ghost' id='askNo'>إلغاء</button>"+
+      "<button class='btn gold' id='askYes'>دمج</button></div>");
+    $("askNo").onclick=()=>resolve(null);
+    $("askYes").onclick=()=>resolve($("askPw").value||null);
+    $("askPw").addEventListener("keydown",e=>{if(e.key==="Enter")$("askYes").click()});
+    setTimeout(()=>$("askPw").focus(),60);
+  });
+}
+function openConflict(row){
+  openSheet("<h2>⚠ تعارض مزامنة</h2>"+
+    "<p class='muted'>تغيّرت الخزنة على هذا الجهاز وفي السحابة (نسخة سحابية بتاريخ "+
+    esc(fmtDate(row.updated_at))+") منذ آخر مزامنة. لن نمسح شيئًا تلقائيًا — اختر:</p>"+
+    "<div class='settingsbtns'>"+
+    "<button class='btn gold' id='cfMerge'>دمج النسختين (الأحدث لكل عنصر يكسب)</button>"+
+    "<button class='btn ghost' id='cfLocal'>استخدام نسخة هذا الجهاز ورفعها</button>"+
+    "<button class='btn ghost' id='cfCloud'>استخدام النسخة السحابية</button>"+
+    "<button class='btn' id='cfLater'>لاحقًا — إبقاء التعارض دون مسح</button></div>");
+  $("cfLater").onclick=closeSheet;
+  $("cfLocal").onclick=async()=>{
+    closeSheet();
+    try{await pushEnvelope(envelopeStr);toast("تم رفع نسخة هذا الجهاز")}catch(e){toast(e.message,true)}
+    if(screen==="main")renderMain();
+  };
+  $("cfCloud").onclick=async()=>{closeSheet();await adoptCloudEnvelope(row,"تم استخدام النسخة السحابية")};
+  $("cfMerge").onclick=async()=>{
+    try{
+      let cloudVault=null;
+      try{cloudVault=await decryptWithKey(JSON.parse(row.data),vaultKey)}
+      catch(e){
+        const pw=await askMasterPassword("أدخل كلمة السر الرئيسية لفك النسخة السحابية ودمجها:");
+        if(!pw){openConflict(row);return}
+        cloudVault=(await openEnvelope(JSON.parse(row.data),pw)).vault;
+      }
+      vault=mergeVaults(vault,cloudVault);
+      closeSheet();
+      await persistVault();
+      /* merged result must overwrite cloud even though it changed */
+      try{await pushEnvelope(envelopeStr);toast("تم دمج النسختين ومزامنتهما")}
+      catch(e){meta.pending=true;saveMeta();toast("تم الدمج محليًا — ستُزامَن عند عودة الاتصال",true)}
+      renderMain();
+    }catch(e){toast("تعذّر الدمج: كلمة سر غير صحيحة أو نسخة تالفة — لم يُمسح شيء",true)}
+  };
+}
+function lockVault(showToast){
+  vault=null;vaultKey=null;vaultSalt=null;shownIds.clear();searchQ="";
+  clearTimeout(idleTimer);closeSheet();
+  if(envelopeStr){screen="unlock";render()}
+  else{screen=session?"create":"auth";render()}
+  if(showToast)toast("تم قفل الخزنة");
+}
+$("lockBtn").onclick=()=>lockVault(true);
+async function logout(){
+  if(meta.pending&&!(await confirmSheet("تسجيل الخروج؟",
+    "توجد تغييرات لم تُزامَن بعد. ستبقى الخزنة المشفرة على هذا الجهاز.","تسجيل الخروج")))
+    return;
+  try{await cloudFetch("/auth/v1/logout",{method:"POST",body:"{}"},true)}catch(e){}
+  session=null;saveSession();conflictRow=null;
+  setSync("تم تسجيل الخروج — الخزنة على هذا الجهاز كما هي.");
+  lockVault(false);screen="auth";render();toast("تم تسجيل الخروج");
+}
+function resetIdle(){
+  clearTimeout(idleTimer);
+  if(!vault)return;
+  idleTimer=setTimeout(()=>{if(vault){lockVault(true);toast("قُفلت الخزنة تلقائيًا بعد 5 دقائق خمول")}},5*60*1000);
+}
+["pointerdown","keydown","touchstart"].forEach(ev=>
+  document.addEventListener(ev,()=>{if(vault)resetIdle()},{passive:true}));
+window.addEventListener("online",()=>{
+  if(session&&envelopeStr)syncNow("online");
+});
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="visible"&&session&&envelopeStr&&!uploading)
+    syncNow("visible");
+});
+
+/* ---------- boot ---------- */
+(async function boot(){
+  render();
+  if(session){
+    try{await syncNow("boot")}
+    catch(e){/* syncNow handles its own errors */}
+    if(screen==="boot"){screen=envelopeStr?"unlock":"auth";render()}
+  }else{
+    screen=envelopeStr?"unlock":"auth";render();
+  }
+})();
+if("serviceWorker" in navigator){
+  navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"})
+    .then(reg=>{reg.update().catch(()=>{})}).catch(()=>{});
+}
+</script>
+</body>
+</html>
