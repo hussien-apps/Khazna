@@ -1,7 +1,7 @@
 {
-  "versionCode": 12,
-  "versionName": "2.1",
+  "versionCode": 13,
+  "versionName": "2.2",
   "apkUrl": "https://hussien-apps.github.io/Khazna/khazna.apk",
-  "notes": "استيراد/تحديث كلمات المرور من ملف Google Passwords (CSV)",
-  "sha256": "70c63b4fc5bdce1f5c8195efc711a88657dbb50f3857a0d0efa2dcaf8fff44a0"
+  "notes": "تحديث مباشر أهدأ: التثبيت داخل التطبيق دون خروج لشاشات تأكيد كل مرة إن سمح النظام",
+  "sha256": "70b6459001afd8e12decec004842b3057d7722ac44de290d03c9aa1d4bdd2eb6"
 }
