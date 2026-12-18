@@ -3,7 +3,7 @@
    app stuck on a blank/loading screen — cached shell serves instead and
    updates in the background. No forced reloads, no reload loop.
    Encrypted vault data (localStorage) is never touched. */
-const CACHE = "khazna-v4";
+const CACHE = "khazna-v6";
 const ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png"];
 const NET_TIMEOUT_MS = 4000;
 

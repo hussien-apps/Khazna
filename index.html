@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b2e35">
 <script>try{var t=localStorage.getItem("khazna-theme");if(t==="dark"||(!t&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.dataset.theme="dark"}catch(e){}</script>
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://jboqlmrbgcxdexrwkbii.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://jboqlmrbgcxdexrwkbii.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'">
 <title>خزنة | KHAZNA — كلمات المرور</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
@@ -100,6 +100,8 @@ textarea{min-height:70px;resize:vertical}
 @keyframes pulse{50%{opacity:.3}}
 .installlink{direction:ltr;text-align:left;word-break:break-all;background:var(--bg);border:1px dashed var(--line);border-radius:12px;padding:12px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;user-select:all}
 .favbtn{background:none;border:0;font-size:19px;cursor:pointer;padding:4px;color:#c9a227}
+.siteicon{position:relative;flex:none;width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:17px;overflow:hidden}
+.siteicon img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:4px;background:#fff}
 .sortrow{display:flex;gap:8px;align-items:center;margin:4px 2px}
 .sortrow select{width:auto;padding:8px 10px;font-size:14px}
 footer{max-width:760px;margin:0 auto;padding:0 16px 30px;color:var(--muted);font-size:12.5px;text-align:center}
@@ -441,8 +443,13 @@ function sessionExpiredError(){
 const CLOUD_URL="https://jboqlmrbgcxdexrwkbii.supabase.co";
 const CLOUD_KEY="sb_publishable_wdtwgiiuzTRy1ZT10ny5fw_Kfse1eaU";
 const CATEGORIES=["عام","بنوك","عمل","تسوق","تواصل","أخرى"];
-const LS={env:"khazna-envelope",session:"khazna-session",meta:"khazna-meta",email:"khazna-email",theme:"khazna-theme",bio:"khazna-biometric",diag:"khazna-diag"};
+const LS={env:"khazna-envelope",session:"khazna-session",meta:"khazna-meta",email:"khazna-email",theme:"khazna-theme",bio:"khazna-biometric",diag:"khazna-diag",favicons:"khazna-favicons"};
 const INSTALL_URL="https://hussien-apps.github.io/Khazna/";
+const JOIN_URL=INSTALL_URL+"?join=1";
+const APK_URL=INSTALL_URL+"khazna.apk";
+const SHARE_TEXT="جرّب خزنة لحفظ كلمات المرور مشفرة ومتزامنة على أجهزتك.\nإنشاء حساب من المتصفح: "+JOIN_URL+"\nتطبيق أندرويد: "+APK_URL;
+const JOIN_MODE=new URLSearchParams(location.search).has("join");
+let authMode=JOIN_MODE?"signup":"login";
 let session=null, meta={}, envelopeStr=null;
 let vault=null, vaultKey=null, vaultSalt=null, vaultIter=KDF_ITERATIONS;
 let screen="boot", searchQ="", filterCat="الكل", shownIds=new Set();
@@ -908,23 +915,44 @@ function render(){
     if(screen==="boot"){screen=envelopeStr?"unlock":"auth";render()}};
   $("bootFixBtn").onclick=fixLogin;
 }
+function isStandalone(){return window.matchMedia("(display-mode: standalone)").matches||navigator.standalone===true}
+function installBannerHtml(){
+  if(isStandalone())return "";
+  return "<div class='card'><h2>⬇ ثبّت خزنة على تليفونك</h2>"+
+  "<p class='muted'>ثبّتها عشان تفتحها من الشاشة الرئيسية، وحسابك وبياناتك المشفرة محفوظة على إيميلك وتتزامن على أجهزتك.</p>"+
+  (installPrompt?"<button class='btn gold block' id='authInstallBtn'>تثبيت التطبيق الآن</button>"
+   :"<p class='muted'>من قائمة المتصفح ⋮ اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».</p>")+"</div>";
+}
+function bindInstallBanner(){
+  const b=$("authInstallBtn");if(!b)return;
+  b.onclick=async()=>{if(!installPrompt)return;installPrompt.prompt();
+    try{await installPrompt.userChoice}catch(e){} installPrompt=null;
+    if(screen==="auth")renderAuth();};
+}
 function renderAuth(){
   const lastEmail=localStorage.getItem(LS.email)||"";
-  app.innerHTML=
-  "<div class='card'><h2>تسجيل الدخول</h2>"+
-  "<p class='muted'>سجّل دخولك بنفس إيميل وباسورد حساب ميزان، لتتزامن خزنتك المشفرة على أي جهاز. "+
-  "باسورد الحساب وحده لا يفتح الخزنة — ستحتاج أيضًا كلمة السر الرئيسية.</p>"+
+  const signup=authMode==="signup";
+  app.innerHTML=installBannerHtml()+
+  "<div class='card'><h2>"+(signup?"إنشاء حساب":"تسجيل الدخول")+"</h2>"+
+  (signup
+   ?"<p class='muted'>أهلًا بك في خزنة 🔐 أنشئ حسابك بإيميلك: حسابك منفصل تمامًا، وكلمات مرورك مشفرة على جهازك ومتزامنة على أجهزتك بإيميلك. "+
+    "بعد إنشاء الحساب (وتأكيد الإيميل إن وصلك رابط) هتنشئ كلمة سر رئيسية تفتح بها خزنتك — احفظها، فبدونها لا يمكن استرجاع الخزنة.</p>"
+   :"<p class='muted'>سجّل دخولك بنفس إيميل وباسورد حساب ميزان، لتتزامن خزنتك المشفرة على أي جهاز. "+
+    "باسورد الحساب وحده لا يفتح الخزنة — ستحتاج أيضًا كلمة السر الرئيسية.</p>")+
   "<div class='err' id='authErr'></div>"+
   "<label for='email'>الإيميل</label>"+
   "<input id='email' type='email' autocomplete='email' dir='ltr' style='text-align:left' value='"+esc(lastEmail)+"' placeholder='example@mail.com'>"+
-  pwField("acctPw","باسورد الحساب","current-password")+
-  "<button class='btn block' id='loginBtn'>تسجيل الدخول</button>"+
+  pwField("acctPw","باسورد الحساب",signup?"new-password":"current-password")+
+  (signup?"<button class='btn gold block' id='signupBtn'>إنشاء حساب</button>"
+         :"<button class='btn block' id='loginBtn'>تسجيل الدخول</button>")+
   "<div style='display:flex;justify-content:space-between;flex-wrap:wrap;margin-top:6px'>"+
-  "<button class='linkbtn' id='signupBtn'>إنشاء حساب جديد</button>"+
-  "<button class='linkbtn' id='recoverBtn'>نسيت باسورد الحساب</button></div>"+
+  (signup?"<button class='linkbtn' id='loginSwitchBtn'>عندي حساب — تسجيل الدخول</button>"
+         :"<button class='linkbtn' id='signupBtn'>إنشاء حساب جديد</button>"+
+          "<button class='linkbtn' id='recoverBtn'>نسيت باسورد الحساب</button>")+"</div>"+
   (envelopeStr?"<button class='btn ghost block' id='localOnlyBtn'>فتح الخزنة المحلية على هذا الجهاز بدون دخول</button>":"")+
   "<button class='linkbtn' id='fixLoginBtn'>بيعلّق في الدخول؟ إصلاح الدخول</button>"+
   "</div>"+MASTER_WARN;
+  bindInstallBanner();
   const err=m=>{const e=$("authErr");e.textContent=m;e.style.display="block"};
   const creds=()=>{
     const email=$("email").value.trim().toLowerCase(),password=$("acctPw").value;
@@ -933,7 +961,7 @@ function renderAuth(){
     localStorage.setItem(LS.email,email);
     return {email,password};
   };
-  $("loginBtn").onclick=async()=>{
+  const loginBtnEl=$("loginBtn");if(loginBtnEl)loginBtnEl.onclick=async()=>{
     try{
       const c=creds();$("loginBtn").disabled=true;$("loginBtn").textContent="جارٍ تسجيل الدخول…";
       const body=await cloudFetch("/auth/v1/token?grant_type=password",
@@ -950,8 +978,11 @@ function renderAuth(){
         :e.message)}
     finally{const b=$("loginBtn");if(b){b.disabled=false;b.textContent="تسجيل الدخول"}}
   };
+  const loginSwitch=$("loginSwitchBtn");
+  if(loginSwitch)loginSwitch.onclick=()=>{authMode="login";renderAuth()};
   $("signupBtn").onclick=async()=>{
-    $("signupBtn").disabled=true;
+    if(authMode!=="signup"){authMode="signup";renderAuth();return}
+    $("signupBtn").disabled=true;$("signupBtn").textContent="جارٍ إنشاء الحساب…";
     try{
       const c=creds();
       const body=await cloudFetch("/auth/v1/signup?redirect_to="+encodeURIComponent(INSTALL_URL),{method:"POST",body:JSON.stringify(c)});
@@ -967,9 +998,9 @@ function renderAuth(){
         throw new Error("يوجد حساب بهذا الإيميل بالفعل — سجّل دخولك بدل إنشاء حساب.");
       toast("تم إنشاء الحساب — افتح إيميلك واضغط رابط التأكيد، ثم سجّل دخولك هنا.");
     }catch(e){diagLog("signup",e);err(e.offline?"لا يوجد اتصال بالنت.":e.message)}
-    finally{const b=$("signupBtn");if(b)b.disabled=false}
+    finally{const b=$("signupBtn");if(b){b.disabled=false;b.textContent="إنشاء حساب"}}
   };
-  $("recoverBtn").onclick=async()=>{
+  const recoverBtnEl=$("recoverBtn");if(recoverBtnEl)recoverBtnEl.onclick=async()=>{
     $("recoverBtn").disabled=true;
     try{
       const email=$("email").value.trim().toLowerCase();
@@ -982,7 +1013,7 @@ function renderAuth(){
   const lo=$("localOnlyBtn");
   if(lo)lo.onclick=()=>{screen="unlock";render()};
   $("fixLoginBtn").onclick=fixLogin;
-  $("acctPw").addEventListener("keydown",e=>{if(e.key==="Enter")$("loginBtn").click()});
+  $("acctPw").addEventListener("keydown",e=>{if(e.key==="Enter")$(signup?"signupBtn":"loginBtn").click()});
 }
 function renderCreate(){
   app.innerHTML=
@@ -1074,6 +1105,37 @@ function safeUrl(u){
   if(/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(t))return "https://"+t;
   return "";
 }
+
+/* Site icons: small favicon before each item. Privacy: the only request is
+   the site's own favicon from its own domain (https://<domain>/favicon.ico);
+   no username/password/title is sent. Can be turned off in settings, then
+   only the coloured initial letter shows. Browser cache handles reuse. */
+function faviconsOn(){try{return localStorage.getItem(LS.favicons)!=="off"}catch(e){return true}}
+function hostOf(s){
+  if(!s)return "";
+  let t=String(s).trim().toLowerCase();
+  t=t.replace(/^[a-z][a-z0-9+.-]*:\/\//,"");
+  t=t.split(/[\/?#\s]/)[0];
+  if(t.includes("@"))t=t.slice(t.lastIndexOf("@")+1);
+  if(t.includes(":"))t=t.slice(0,t.indexOf(":"));
+  if(t.startsWith("www."))t=t.slice(4);
+  if(!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(t))return "";
+  if(!/^[a-z]{2,}$/.test(t.slice(t.lastIndexOf(".")+1)))return "";
+  return t;
+}
+function domainOf(it){return hostOf(it.url)||hostOf(it.title)}
+const ICON_COLORS=["#0e4a54","#7a4b00","#5b3a8e","#8e3a3a","#2e6b34","#8e5a00","#33527a","#7a3355","#3a6b6b","#6b4a2e"];
+function iconColor(seed){let h=0;const s=String(seed||"").toLowerCase();
+  for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;
+  return ICON_COLORS[Math.abs(h)%ICON_COLORS.length]}
+function siteIconHtml(it){
+  const domain=domainOf(it);
+  const src=(it.title&&it.title.trim())?it.title.trim():domain;
+  const letter=src?Array.from(src)[0].toUpperCase():"؟";
+  const img=(domain&&faviconsOn())
+    ?"<img src='https://"+esc(domain)+"/favicon.ico' alt='' loading='lazy' referrerpolicy='no-referrer' onerror='this.remove()'>":"";
+  return "<span class='siteicon' style='background:"+iconColor(domain||it.title)+"' aria-hidden='true'>"+esc(letter)+img+"</span>";
+}
 function renderMain(){
   const cats=["الكل"].concat(Array.from(new Set(CATEGORIES.concat(vault.items.map(x=>x.category)))));
   const q=searchQ.trim().toLowerCase();
@@ -1113,7 +1175,7 @@ function renderMain(){
   for(const it of items){
     const url=safeUrl(it.url);
     const shown=shownIds.has(it.id);
-    html+="<div class='item'><div class='top'><button class='favbtn' data-act='fav' data-id='"+it.id+"' title='مفضلة' aria-label='تثبيت في المفضلة'>"+(it.favorite?"★":"☆")+"</button><div class='title'>"+esc(it.title)+"</div>"+
+    html+="<div class='item'><div class='top'><button class='favbtn' data-act='fav' data-id='"+it.id+"' title='مفضلة' aria-label='تثبيت في المفضلة'>"+(it.favorite?"★":"☆")+"</button>"+siteIconHtml(it)+"<div class='title'>"+esc(it.title)+"</div>"+
       "<span class='cat'>"+esc(it.category)+"</span></div>";
     if(it.username)html+="<div class='meta'>👤 "+esc(it.username)+"</div>";
     if(url)html+="<div class='meta'>🔗 <a href='"+esc(url)+"' target='_blank' rel='noopener noreferrer'>"+esc(it.url)+"</a></div>";
@@ -1216,14 +1278,15 @@ function openSettings(){
     "<p class='muted'>"+(usableBio()
       ?"مفعّل على هذا الجهاز. البصمة تفتح الخزنة هنا فقط، وكلمة السر الرئيسية تظل مطلوبة على أي جهاز آخر."
       :"غير مفعّل على هذا الجهاز. عند التفعيل تُلفّ كلمة السر الرئيسية بتشفير مفتاحه من بصمتك محليًا فقط، دون رفع أي شيء للسحابة.")+"</p>"+
-    "<h3 style='margin:16px 0 6px'>🔗 رابط تثبيت خزنة</h3>"+
-    "<p class='muted'>احفظ الرابط ده بره التليفون. لو غيّرت الجهاز افتحه وثبّت التطبيق وسجّل دخولك بإيميلك، فترجع خزنتك المشفرة وتفتحها بكلمة السر الرئيسية.</p>"+
-    "<div class='installlink'>"+INSTALL_URL+"</div>"+
+    "<h3 style='margin:16px 0 6px'>🔗 مشاركة خزنة</h3>"+
+    "<p class='muted'>ابعت الرابط ده لأي حد: هيظهر له إنشاء حساب مباشرة، وحسابه وبياناته المشفرة تتحفظ على إيميله وتليفونه منفصلة عن حسابك. واحفظه بره التليفون لنفسك كمان، فلو غيّرت الجهاز ترجع خزنتك بتسجيل دخولك.</p>"+
+    "<div class='installlink'>"+JOIN_URL+"</div>"+
     "<div class='settingsbtns'>"+
-    "<button class='btn ghost' id='setCopyLink'>📋 نسخ رابط التثبيت</button>"+
-    "<button class='btn ghost' id='setShareLink'>مشاركة رابط التثبيت</button>"+
+    "<button class='btn ghost' id='setCopyLink'>📋 نسخ رسالة المشاركة</button>"+
+    "<button class='btn ghost' id='setShareLink'>مشاركة خزنة</button>"+
     (installPrompt?"<button class='btn gold' id='setInstall'>⬇ تثبيت التطبيق على هذا الجهاز</button>":"")+
     "<button class='btn ghost' id='setTheme'>"+(document.documentElement.dataset.theme==="dark"?"☀️ الوضع النهاري":"🌙 الوضع الليلي")+"</button>"+
+    "<button class='btn ghost' id='setFavicons'>"+(faviconsOn()?"🖼 إيقاف جلب أيقونات المواقع":"🖼 تفعيل جلب أيقونات المواقع")+"</button>"+
     "<button class='btn ghost' id='setGen'>🎲 مولّد كلمات سر قوية</button>"+
     (session?"<button class='btn ghost' id='setSync'>☁ مزامنة الآن</button>"
             :"<button class='btn' id='setLogin'>تسجيل دخول الحساب للمزامنة</button>")+
@@ -1238,15 +1301,20 @@ function openSettings(){
     (session?"<button class='btn danger' id='setLogout'>تسجيل خروج الحساب</button>":"")+
     "<button class='btn' id='setClose'>إغلاق</button></div>"+MASTER_WARN);
   $("setClose").onclick=closeSheet;
-  $("setCopyLink").onclick=()=>copyText(INSTALL_URL,"رابط التثبيت");
+  $("setCopyLink").onclick=()=>copyText(SHARE_TEXT,"رسالة المشاركة");
   $("setShareLink").onclick=async()=>{
-    try{if(navigator.share)await navigator.share({title:"خزنة | KHAZNA",url:INSTALL_URL});
-        else await copyText(INSTALL_URL,"رابط التثبيت");}
+    try{if(navigator.share)await navigator.share({title:"خزنة | KHAZNA",text:SHARE_TEXT,url:JOIN_URL});
+        else await copyText(SHARE_TEXT,"رسالة المشاركة");}
     catch(e){}};
   const si=$("setInstall");
   if(si)si.onclick=async()=>{closeSheet();installPrompt.prompt();
     try{await installPrompt.userChoice}catch(e){} installPrompt=null;};
   $("setTheme").onclick=()=>{toggleTheme();openSettings()};
+  $("setFavicons").onclick=()=>{
+    try{localStorage.setItem(LS.favicons,faviconsOn()?"off":"on")}catch(e){}
+    toast(faviconsOn()?"فُعّلت أيقونات المواقع":"أُوقف جلب الأيقونات — ستظهر الحروف");
+    openSettings();if(screen==="main")renderMain();
+  };
   $("setGen").onclick=openGenerator;
   $("setLock").onclick=()=>{closeSheet();lockVault(true)};
   $("setExport").onclick=exportBackup;
@@ -1459,7 +1527,8 @@ function renderReset(){
 function lockVault(showToast){
   vault=null;vaultKey=null;vaultSalt=null;shownIds.clear();searchQ="";
   clearTimeout(idleTimer);closeSheet();
-  if(envelopeStr){screen="unlock";render()}
+  if(JOIN_MODE&&!session){screen="auth";render()}
+  else if(envelopeStr){screen="unlock";render()}
   else{screen=session?"create":"auth";render()}
   if(showToast)toast("تم قفل الخزنة");
 }
@@ -1497,6 +1566,7 @@ setInterval(()=>{
 window.addEventListener("beforeinstallprompt",e=>{
   e.preventDefault();installPrompt=e;
   if(screen==="main")renderMain();
+  if(screen==="auth")renderAuth();
 });
 document.addEventListener("visibilitychange",()=>{
   if(document.visibilityState==="visible"&&session&&envelopeStr&&!uploading)
