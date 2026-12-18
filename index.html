@@ -58,7 +58,10 @@ textarea{min-height:70px;resize:vertical}
 .item .meta{font-size:13px;color:var(--muted);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .item .meta a{white-space:nowrap}
 .item .note{font-size:13px;color:var(--muted);margin-top:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.item .meta a{color:var(--brand2);text-decoration:none}
+.item .meta a{color:#1565c0;text-decoration:underline;text-underline-offset:2px}
+.item .title a{color:#1565c0;text-decoration:underline;text-underline-offset:2px}
+.opensitelink{display:inline-block;margin:6px 0 2px;color:#1565c0;font-weight:700;font-size:15px;text-decoration:underline;text-underline-offset:3px;padding:6px 2px}
+:root[data-theme="dark"] .item .meta a,:root[data-theme="dark"] .item .title a,:root[data-theme="dark"] .opensitelink{color:#82b4ff}
 .pwline{display:flex;align-items:center;gap:6px;margin-top:10px;background:#f7f9f8;border:1px solid var(--line);border-radius:12px;padding:5px 6px 5px 10px}
 .pwline code.nopw{direction:rtl;text-align:right;font-family:inherit;font-size:13.5px;letter-spacing:0;color:var(--muted)}
 .pwline .iconbtn:disabled{opacity:.35;cursor:not-allowed}
@@ -1127,6 +1130,35 @@ function safeUrl(u){
   if(/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(t))return "https://"+t;
   return "";
 }
+/* Web address to open for changing the password, or "" when there is no
+   real site: https as-is, bare domain gets https://, androidapp://
+   package falls back to a domain-like title, else the reversed package
+   domain (com.careem.acma -> careem.com). A domain-like title counts.
+   Never invents a link. */
+function packageOf(u){
+  const m=/^androidapp:\/\/([^\/?#\s]+)/i.exec(String(u||"").trim());
+  if(!m)return "";
+  const pkg=m[1].toLowerCase();
+  return /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(pkg)?pkg:"";
+}
+function openTarget(url,title){
+  const t=String(url||"").trim();
+  if(/^https?:\/\/\S+$/i.test(t))return t;
+  const pkg=packageOf(t);
+  if(pkg){
+    const th=hostOf(title);
+    if(th)return "https://"+th;
+    const labels=pkg.split(".");
+    if(labels.length>=2&&/^(com|org|net|io|co|app|sa|eg|ae|me|info)$/.test(labels[0])){
+      const cand=labels[1]+"."+labels[0];
+      if(hostOf(cand))return "https://"+cand;
+    }
+    return "";
+  }
+  if(/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(t))return "https://"+t;
+  const th=hostOf(title);
+  return th?"https://"+th:"";
+}
 
 /* Site icons: small favicon before each item. Source chain: the site
    itself (/favicon.ico, /apple-touch-icon.png, /favicon.png), then
@@ -1245,11 +1277,12 @@ function renderMain(){
     html+="<div class='empty'><p>لا نتائج مطابقة لبحثك.</p></div>";
   }
   for(const it of items){
-    const url=safeUrl(it.url);
+    const url=openTarget(it.url,it.title);
     const shown=shownIds.has(it.id);
     const linkLabel=displayLink(it);
     html+="<div class='item'><div class='top'>"+siteIconHtml(it)+
-      "<div class='headtext'><div class='title' title='"+esc(it.title)+"'>"+esc(it.title)+"</div>";
+      "<div class='headtext'><div class='title' title='"+esc(it.title)+"'>"+
+      (url?"<a href='"+esc(url)+"' target='_blank' rel='noopener noreferrer'>"+esc(it.title)+"</a>":esc(it.title))+"</div>";
     if(it.username)html+="<div class='meta' title='"+esc(it.username)+"'>👤 "+esc(it.username)+"</div>";
     if(linkLabel)html+="<div class='meta'>🔗 "+(url?"<a href='"+esc(url)+"' target='_blank' rel='noopener noreferrer'>"+esc(linkLabel)+"</a>":esc(linkLabel))+"</div>";
     html+="</div><span class='cat'>"+esc(it.category)+"</span>"+
@@ -1314,6 +1347,7 @@ function openItemForm(it){
       CATEGORIES.map(c=>"<option"+(c===it.category?" selected":"")+">"+c+"</option>").join("")+"</select>"+
     "<label for='fUrl'>الرابط</label>"+
     "<input id='fUrl' dir='ltr' style='text-align:left' value='"+esc(it.url)+"' placeholder='example.com' autocomplete='off'>"+
+    "<div id='openSiteWrap'></div>"+
     "<label for='fUser'>اسم المستخدم / الإيميل</label>"+
     "<input id='fUser' value='"+esc(it.username)+"' autocomplete='off'>"+
     pwField("fPw","كلمة السر","new-password")+
@@ -1327,6 +1361,14 @@ function openItemForm(it){
     "<div class='rowbtns'><button class='btn ghost' id='formCancel'>إلغاء</button>"+
     "<button class='btn gold' id='formSave'>حفظ مشفرًا</button></div>");
   $("fPw").value=effectivePassword(it);
+  const refreshOpenSite=()=>{
+    const t=openTarget($("fUrl").value,$("fTitle").value);
+    $("openSiteWrap").innerHTML=t?
+      "<a class='opensitelink' href='"+esc(t)+"' target='_blank' rel='noopener noreferrer'>فتح الموقع لتغيير كلمة السر ↗</a>":"";
+  };
+  $("fUrl").addEventListener("input",refreshOpenSite);
+  $("fTitle").addEventListener("input",refreshOpenSite);
+  refreshOpenSite();
   $("genLen").addEventListener("input",e=>$("genLenVal").textContent=e.target.value);
   $("genBtn").onclick=()=>{
     $("fPw").value=generatePassword(Number($("genLen").value),

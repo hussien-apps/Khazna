@@ -1,7 +1,7 @@
 {
-  "versionCode": 10,
-  "versionName": "1.9",
+  "versionCode": 11,
+  "versionName": "2.0",
   "apkUrl": "https://hussien-apps.github.io/Khazna/khazna.apk",
-  "notes": "إصلاح ظهور كلمة المرور فارغة في بعض الحسابات",
-  "sha256": "52584fbe07c144fd91a783efec2341f798c3abd598f049be40b92ae786b215c4"
+  "notes": "رابط الموقع بالأزرق — اضغطه ليفتح الموقع لتغيير كلمة السر",
+  "sha256": "4213395d071887adae789b02a46a952160bbf7d8441b37e5e766e773be28a428"
 }
