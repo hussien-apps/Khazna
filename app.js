@@ -157,6 +157,58 @@ async function conditionalPushLoop(o){
   }
   throw syncConflictError();
 }
+/* ---- light change check (phase 4 step 1.6, read-only) ----
+   Periodic checks fetch select=updated_at only and compare the server
+   literal verbatim (never parsed into a Date) with the last known
+   value. known === null means "no known value yet" (first run) and
+   forces one full fetch; known === "" means "row known missing", so a
+   still-missing row is not a change. The check itself never writes
+   and never touches the cloud-newer state: a detected change goes
+   through the existing full fetch with its envelope-version guard. */
+const LIGHT_CHECK_BASE_MS=30000;
+const LIGHT_CHECK_MAX_BACKOFF_MS=300000;
+function lightCheckPath(uid){
+  return "/rest/v1/khazna_vault?select=updated_at&user_id=eq."+
+    encodeQueryValue(uid);
+}
+function lightCheckDecision(known,remote){
+  if(known===null||known===undefined)return "fetch";
+  if(remote===null||remote===undefined)return known===""?"none":"fetch";
+  return remote===known?"none":"fetch"; /* literal, microsecond-exact */
+}
+/* Delay before the next periodic check: ~30s with small jitter so
+   devices do not align; silent exponential backoff on network failure
+   (60s, 120s, ... capped at 5min), reset by the caller on success.
+   jitter01 is injected (Math.random in the app) for tests. */
+function lightCheckDelay(failures,jitter01){
+  const j=Math.min(1,Math.max(0,typeof jitter01==="number"?jitter01:0));
+  if(!failures||failures<1)return Math.round(27000+j*6000);
+  const base=Math.min(LIGHT_CHECK_BASE_MS*Math.pow(2,failures),
+    LIGHT_CHECK_MAX_BACKOFF_MS);
+  return Math.round(base+j*5000);
+}
+/* Pure gate for running a light check now. Hidden tab, offline, busy
+   sync/upload, an in-flight check, or a focus+visibility double-fire
+   inside 3s all skip without any request. */
+function shouldLightCheck(o){
+  if(!o||!o.hasSession||!o.hasEnvelope)return false;
+  if(!o.visible||!o.online)return false;
+  if(o.uploading||o.syncing||o.inFlight||o.blocked)return false;
+  if(typeof o.msSinceLast==="number"&&o.msSinceLast<3000)return false;
+  return true;
+}
+/* Generic light-check loop, transport injected for tests.
+   o.fetchUpdatedAt() -> literal string | null (row missing); throws
+     on network failure (caller backs off silently).
+   o.fullSync() -> existing full fetch/sync path (envelope guard).
+   o.known: last known literal, "" for known-missing, null unknown.
+   Returns "none" (no full fetch) or "fetch" (full sync ran once). */
+async function lightCheckLoop(o){
+  const remote=await o.fetchUpdatedAt();
+  if(lightCheckDecision(o.known,remote)==="none")return "none";
+  await o.fullSync();
+  return "fetch";
+}
 function checkEnvelope(env){
   if(env&&env.app==="KHAZNA"&&env.kind==="encrypted-vault")assertSupportedEnvelope(env);
   if(!env||env.app!=="KHAZNA"||env.kind!=="encrypted-vault"||env.version!==1||!env.kdf||!env.cipher||
@@ -640,7 +692,9 @@ let vault=null, vaultKey=null, vaultSalt=null, vaultIter=KDF_ITERATIONS;
 let screen="boot", searchQ="", filterCat="الكل", shownIds=new Set();
 let syncMsg="", syncTimer=null, uploading=false, conflictRow=null, unlockFails=0;
 let syncing=false;
-const WEB_VERSION=17;
+let lightTimer=null,lightFailures=0,lightInFlight=false,lightLastAt=0;
+let lightMissingKnown=false; /* row known missing (in-memory only) */
+const WEB_VERSION=18;
 let cloudEnvelopeVersion=0,newerNoticeShown=false;
 let versionGate="unknown",versionGateCheckedAt=0,versionGatePromise=null;
 let idleTimer=null, clipboardTimer=null, sortMode="fav", syncState="idle", installPrompt=null;
@@ -1184,6 +1238,55 @@ async function syncNowInner(reason){
     toast("يوجد تعارض مزامنة — افتح الخزنة أولًا ثم اختر الحل",true);
   }
   if(screen==="main")render();
+}
+
+/* Light change check (step 1.6): read-only select=updated_at. Never
+   writes, never touches cloud-newer state. A detected change (or no
+   known value, or a pending local edit/conflict) runs the existing
+   full syncNow path with its envelope-version guard. Network failure
+   is silent with backoff; success resets the backoff. */
+async function fetchCloudUpdatedAt(){
+  if(!validSessionShape(session)){session=null;saveSession();throw sessionExpiredError()}
+  if(!(await ensureFresh()))throw sessionExpiredError();
+  const rows=await cloudFetch(lightCheckPath(session.user.id),
+    {method:"GET",cache:"no-store"},true);
+  return Array.isArray(rows)&&rows.length?rows[0].updated_at:null;
+}
+async function lightCheck(reason){
+  const now=Date.now();
+  if(!shouldLightCheck({hasSession:!!session,hasEnvelope:!!envelopeStr,
+      visible:document.visibilityState==="visible",online:navigator.onLine,
+      uploading,syncing,inFlight:lightInFlight,
+      blocked:cloudNewer()||versionGate==="min-blocked",
+      msSinceLast:lightLastAt?now-lightLastAt:undefined}))
+    return;
+  lightLastAt=now;
+  if(conflictRow||localChanged()||
+     (meta.userId&&session&&meta.userId!==session.user.id)){
+    await syncNow(reason);return; /* pending upload/conflict: full path */
+  }
+  lightInFlight=true;
+  try{
+    const known=meta.lastSyncedUpdatedAt||
+      (lightMissingKnown?"":null);
+    const remote=await fetchCloudUpdatedAt();
+    lightFailures=0;
+    if(remote===null&&known==="")return; /* still missing: normal */
+    if(lightCheckDecision(known,remote)==="none")return;
+    if(remote===null)lightMissingKnown=true;
+    await syncNow(reason); /* one full fetch, envelope guard inside */
+    if(meta.lastSyncedUpdatedAt)lightMissingKnown=false;
+  }catch(e){
+    lightFailures++; /* silent: no message, backoff in the scheduler */
+  }finally{lightInFlight=false}
+}
+function scheduleLightCheck(){
+  clearTimeout(lightTimer);
+  lightTimer=setTimeout(async()=>{
+    if(document.visibilityState==="visible"&&navigator.onLine)
+      await lightCheck("periodic");
+    scheduleLightCheck();
+  },lightCheckDelay(lightFailures,Math.random()));
 }
 
 /* ---------- modal helpers ---------- */
@@ -2087,20 +2190,16 @@ window.addEventListener("offline",()=>{
   setSync("📴 لا يوجد اتصال — تعمل محليًا، والتغييرات تنتظر المزامنة.","off");
 });
 window.addEventListener("focus",()=>{
-  if(session&&envelopeStr&&!uploading&&document.visibilityState==="visible")syncNow("focus");
+  lightCheck("focus"); /* one light check; deduped vs visibilitychange */
 });
-setInterval(()=>{
-  if(session&&envelopeStr&&!uploading&&document.visibilityState==="visible"&&navigator.onLine)
-    syncNow("periodic");
-},30000);
+scheduleLightCheck(); /* ~30s, visible only, jitter + silent backoff */
 window.addEventListener("beforeinstallprompt",e=>{
   e.preventDefault();installPrompt=e;
   if(screen==="main")renderMain();
   if(screen==="auth")renderAuth();
 });
 document.addEventListener("visibilitychange",()=>{
-  if(document.visibilityState==="visible"&&session&&envelopeStr&&!uploading)
-    syncNow("visible");
+  if(document.visibilityState==="visible")lightCheck("visible");
 });
 
 /* ---------- boot ---------- */

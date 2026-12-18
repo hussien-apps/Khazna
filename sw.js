@@ -5,7 +5,7 @@
    Network-first with a hard timeout so a slow network can never leave
    the app stuck; cached shell serves instead and refreshes in the
    background via waitUntil. Encrypted vault data is never touched. */
-const CACHE = "khazna-v17";
+const CACHE = "khazna-v18";
 const ASSETS = ["./", "./index.html", "./app.js", "./boot.js", "./theme.js",
   "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png"];
 const UI_PATHS = new Set(["/", "/index.html", "/app.js", "/boot.js", "/theme.js",
