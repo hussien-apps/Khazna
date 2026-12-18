@@ -98,9 +98,11 @@ function assertCanSaveLocalEnvelope(str){
     throw new Error("ملف خزنة غير صالح");
   return true;
 }
-/* Lowest-layer push guard: never upload over a newer cloud envelope, and
-   never sync while the version gate blocks (min version / unreachable
-   app-version.json). gate: "ok"|"min-blocked"|"unreachable"|"unknown". */
+/* Lowest-layer push guard: never upload over a newer cloud envelope.
+   gate: "ok"|"min-blocked"|"unreachable"|"unknown". Only a known
+   below-minimum version blocks sync; unreachable app-version.json skips
+   the minimum check and sync continues (phase 4 step 1.5) — the
+   envelope-version check is the real protection. */
 function assertCanPushEnvelope(str,cloudVersion,gate){
   assertCanSaveLocalEnvelope(str);
   if(cloudNewerBlocked(cloudVersion))throw newerEnvelopeError();
@@ -108,16 +110,52 @@ function assertCanPushEnvelope(str,cloudVersion,gate){
     const e=new Error("هذا الإصدار أقدم من الحد الأدنى المدعوم — حدّث خزنة أولًا. خزنتك المحلية سليمة ويمكنك فتحها والتحرير محليًا دون مزامنة.");
     e.versionGate=true;throw e;
   }
-  if(gate==="unreachable"||gate==="unknown"){
-    const e=new Error("تعذّر التحقق من إصدار التطبيق — فتح محلي دون مزامنة حتى يعود الاتصال. خزنتك المحلية سليمة ولم يُمسح أي شيء.");
-    e.versionGate=true;throw e;
-  }
-  return true;
+  return true; /* unreachable/unknown gate: sync continues */
 }
 function versionGateDecision(o){
   if(!o||!o.fetched)return "unreachable";
   if(typeof o.min==="number"&&o.current<o.min)return "min-blocked";
   return "ok";
+}
+/* ---- conditional push (phase 4 step 1.5) ----
+   updated_at is owned by the server (trigger). The client never sends
+   it, never parses it into a Date for comparison: the literal string
+   returned by the server is compared and sent back verbatim, query-
+   encoded (+ becomes %2B). PATCH is conditional on user_id AND that
+   literal updated_at; zero rows = another device wrote first. */
+const CONDITIONAL_PUSH_MAX_ATTEMPTS=3;
+const SYNC_CONFLICT_MSG="تعارضت المزامنة مع جهاز آخر أكثر من مرة — تعديلك محفوظ على هذا الجهاز ولم يُكتب فوق نسخة السحابة. حاول المزامنة مرة أخرى.";
+function encodeQueryValue(v){return encodeURIComponent(String(v))}
+function conditionalPatchPath(uid,updatedAt){
+  return "/rest/v1/khazna_vault?user_id=eq."+encodeQueryValue(uid)+
+    "&updated_at=eq."+encodeQueryValue(updatedAt);
+}
+function syncConflictError(){
+  const e=new Error(SYNC_CONFLICT_MSG);e.syncConflict=true;return e;
+}
+/* Generic conditional-write loop, transport injected for tests.
+   o.fetchRow() -> {data,updated_at}|null (throws newer-envelope)
+   o.write(row,str) -> {updatedAt} on success, {conflict:true} on zero
+     rows / insert key race; throws on network/other errors.
+   o.merge(row,str) -> merged envelope string (throws if undecryptable)
+   o.baseline: last known server updated_at literal, or null.
+   A fetched row that diverged from baseline is merged BEFORE writing,
+   so a fresh fetch can never silently overwrite another device. */
+async function conditionalPushLoop(o){
+  let str=o.str;
+  let row=await o.fetchRow();
+  if(row&&row.data!==str&&row.updated_at!==o.baseline)
+    str=await o.merge(row,str);
+  for(let attempt=1;attempt<=CONDITIONAL_PUSH_MAX_ATTEMPTS;attempt++){
+    const res=await o.write(row,str);
+    if(res&&res.updatedAt)return {str,updatedAt:res.updatedAt,attempts:attempt};
+    if(attempt===CONDITIONAL_PUSH_MAX_ATTEMPTS)break;
+    row=await o.fetchRow();
+    if(row&&row.data===str)
+      return {str,updatedAt:row.updated_at,attempts:attempt};
+    if(row)str=await o.merge(row,str);
+  }
+  throw syncConflictError();
 }
 function checkEnvelope(env){
   if(env&&env.app==="KHAZNA"&&env.kind==="encrypted-vault")assertSupportedEnvelope(env);
@@ -602,7 +640,7 @@ let vault=null, vaultKey=null, vaultSalt=null, vaultIter=KDF_ITERATIONS;
 let screen="boot", searchQ="", filterCat="الكل", shownIds=new Set();
 let syncMsg="", syncTimer=null, uploading=false, conflictRow=null, unlockFails=0;
 let syncing=false;
-const WEB_VERSION=16;
+const WEB_VERSION=17;
 let cloudEnvelopeVersion=0,newerNoticeShown=false;
 let versionGate="unknown",versionGateCheckedAt=0,versionGatePromise=null;
 let idleTimer=null, clipboardTimer=null, sortMode="fav", syncState="idle", installPrompt=null;
@@ -644,7 +682,8 @@ function showNewerNoticeOnce(){
   if(!newerNoticeShown){newerNoticeShown=true;toast(NEWER_ENVELOPE_MSG,true)}
 }
 /* Minimum-version gate: UX only (the envelope check above is the real
-   protection). Unreachable app-version.json = local open, no sync. */
+   protection). Unreachable app-version.json skips the minimum check
+   and sync continues. */
 async function ensureVersionGate(){
   if(versionGate==="ok")return versionGate;
   if(versionGatePromise)return versionGatePromise;
@@ -665,9 +704,7 @@ async function ensureVersionGate(){
   try{return await versionGatePromise}finally{versionGatePromise=null}
 }
 function gateSyncMessage(){
-  return versionGate==="min-blocked"
-    ?"⚠ هذا الإصدار أقدم من الحد الأدنى المدعوم — حدّث خزنة. تعمل محليًا دون مزامنة."
-    :"⚠ تعذّر التحقق من إصدار التطبيق — فتح محلي دون مزامنة حتى يعود الاتصال.";
+  return "⚠ هذا الإصدار أقدم من الحد الأدنى المدعوم — حدّث خزنة. تعمل محليًا دون مزامنة.";
 }
 function loadSnapshots(){
   try{const l=JSON.parse(localStorage.getItem(LS.snapshots)||"[]");
@@ -942,25 +979,73 @@ async function fetchCloudRow(){
   if(cloudNewer())throw newerEnvelopeError();
   return row;
 }
-async function pushEnvelope(str){
-  /* Lowest layer: gate + fresh cloud-version check before ANY upload, so
-     no path (edit, conflict choice, merge, change master) can write over
-     a newer cloud envelope even if it never fetched first. */
+async function mergeCloudRowIntoLocal(row){
+  /* Merge a diverged cloud row into the local vault (snapshot first).
+     Throws syncConflict when the cloud copy cannot be decrypted with
+     the current key (master changed elsewhere): local edit stays. */
+  if(!vault||!vaultKey)throw syncConflictError();
+  let cloudVault;
+  try{cloudVault=await decryptWithKey(JSON.parse(row.data),vaultKey)}
+  catch(e){
+    const err=new Error("تغيّرت كلمة السر الرئيسية على جهاز آخر — اقفل الخزنة وافتحها بالكلمة الحالية لإتمام المزامنة. تعديلك محفوظ محليًا.");
+    err.syncConflict=true;throw err;
+  }
+  takeSnapshot();
+  vault=mergeVaults(vault,cloudVault);
+  const env=await encryptWithKey(vault,vaultKey,vaultSalt,vaultIter);
+  const str=JSON.stringify(env);
+  saveEnvelopeLocal(str);
+  return str;
+}
+async function pushEnvelope(str,opts){
+  /* Lowest layer: gate + conditional write. PATCH only succeeds when
+     the server row still carries the literal updated_at we fetched;
+     zero rows / insert race -> fetch, merge, retry (max 3 attempts),
+     then Arabic conflict message with the local edit kept. The client
+     never sends updated_at; the server trigger owns it.
+     opts.baseline overrides last-known updated_at (explicit conflict
+     choices already decided against a known row). */
+  opts=opts||{};
   await ensureVersionGate();
-  assertCanPushEnvelope(str,cloudEnvelopeVersion,versionGate);
-  await fetchCloudRow(); /* throws newerEnvelopeError; refreshes cloud version */
   assertCanPushEnvelope(str,cloudEnvelopeVersion,versionGate);
   if(!validSessionShape(session)){session=null;saveSession();throw sessionExpiredError()}
   if(!(await ensureFresh()))throw sessionExpiredError();
-  const now=new Date().toISOString();
-  const rows=await cloudFetch("/rest/v1/khazna_vault?on_conflict=user_id",{
-    method:"POST",
-    headers:{"Prefer":"resolution=merge-duplicates,return=representation"},
-    body:JSON.stringify({user_id:session.user.id,data:str,updated_at:now})},true);
-  const stored=Array.isArray(rows)&&rows.length?rows[0].updated_at:now;
+  const uid=session.user.id;
+  const baseline=opts.baseline!==undefined?opts.baseline
+    :(meta.lastSyncedUpdatedAt||null);
+  const result=await conditionalPushLoop({
+    str,baseline,
+    fetchRow:async()=>{
+      const row=await fetchCloudRow(); /* throws newer; refreshes version */
+      assertCanPushEnvelope(str,cloudEnvelopeVersion,versionGate);
+      return row;
+    },
+    write:async(row,cur)=>{
+      try{
+        let rows;
+        if(row){
+          rows=await cloudFetch(conditionalPatchPath(uid,row.updated_at),{
+            method:"PATCH",headers:{"Prefer":"return=representation"},
+            body:JSON.stringify({data:cur})},true);
+        }else{
+          rows=await cloudFetch("/rest/v1/khazna_vault",{
+            method:"POST",headers:{"Prefer":"return=representation"},
+            body:JSON.stringify({user_id:uid,data:cur})},true);
+        }
+        if(Array.isArray(rows)&&rows.length&&rows[0].updated_at)
+          return {updatedAt:rows[0].updated_at}; /* server literal, verbatim */
+        return {conflict:true}; /* zero rows: another device wrote first */
+      }catch(e){
+        if(e&&e.status===409)return {conflict:true}; /* insert key race */
+        throw e;
+      }
+    },
+    merge:async(row)=>mergeCloudRowIntoLocal(row)
+  });
+  const stored=result.updatedAt;
   cloudEnvelopeVersion=SUPPORTED_ENVELOPE_VERSION;newerNoticeShown=false;
-  meta={userId:session.user.id,lastSyncedUpdatedAt:stored,
-    lastSyncedHash:envelopeHash(str),pending:false,cloudEnvelopeVersion,
+  meta={userId:uid,lastSyncedUpdatedAt:stored,
+    lastSyncedHash:envelopeHash(result.str),pending:false,cloudEnvelopeVersion,
     lastSyncedCount:vault&&Array.isArray(vault.items)?vault.items.length:meta.lastSyncedCount};
   saveMeta();conflictRow=null;
   setSync("✅ تمت المزامنة — آخر حفظ سحابي "+fmtDate(stored),"ok");
@@ -976,15 +1061,6 @@ async function uploadVault(force){
   if(!session||!envelopeStr||uploading)return false;
   uploading=true;setSync("⏳ جارٍ الحفظ والمزامنة…","busy");
   try{
-    if(!force){
-      const row=await fetchCloudRow();
-      if(row&&row.data!==envelopeStr&&row.updated_at!==meta.lastSyncedUpdatedAt){
-        conflictRow=row;
-        setSync("⚠ تعارض مزامنة — اختر الحل، لم يُمسح شيء.","warn");
-        if(vault)openConflict(row);
-        return false;
-      }
-    }
     if(!(await guardBeforeUpload()))return false;
     await pushEnvelope(envelopeStr);
     return true;
@@ -992,6 +1068,7 @@ async function uploadVault(force){
     meta.pending=true;saveMeta();
     if(err.newerEnvelope)showNewerNoticeOnce();
     else if(err.versionGate)setSync(gateSyncMessage(),"warn");
+    else if(err.syncConflict)setSync("⚠ "+err.message,"warn");
     else setSync(err.offline?"📴 لا يوجد اتصال — توجد تغييرات تنتظر المزامنة."
       :"⚠ تعذّرت المزامنة: "+err.message,err.offline?"off":"warn");
     if(force)throw err;
@@ -1001,7 +1078,7 @@ async function uploadVault(force){
 function scheduleSync(){
   meta.pending=true;saveMeta();
   if(cloudNewer()){showNewerNoticeOnce();return} /* local edit kept, no sync */
-  if(versionGate==="min-blocked"||versionGate==="unreachable"){
+  if(versionGate==="min-blocked"){
     setSync(gateSyncMessage(),"warn");return;
   }
   if(!session){setSync("💾 محفوظة على هذا الجهاز — سجّل دخولك للمزامنة.","warn");return}
@@ -1049,7 +1126,7 @@ async function syncNowInner(reason){
   if(meta.userId&&meta.userId!==session.user.id){
     meta={userId:session.user.id,cloudEnvelopeVersion};saveMeta()}
   await ensureVersionGate();
-  if(versionGate!=="ok"){
+  if(versionGate==="min-blocked"){
     setSync(gateSyncMessage(),"warn"); /* local open/edit, no sync */
     if(screen==="boot"){screen=envelopeStr?"unlock":"auth";render()}
     return;
@@ -1095,12 +1172,16 @@ async function syncNowInner(reason){
     await uploadVault(false);
   }else if(decision==="download"){
     await adoptCloudEnvelope(row);
+  }else if(vault){
+    /* Both changed: conditional push fetches, merges, retries — no
+       manual choice needed and nothing is overwritten. */
+    if(screen==="boot"){screen="unlock";render()}
+    await uploadVault(false);
   }else{
     conflictRow=row;
-    setSync("⚠ تعارض مزامنة — اختر الحل، لم يُمسح شيء.","warn");
+    setSync("⚠ تعارض مزامنة — افتح الخزنة أولًا لدمج النسختين، لم يُمسح شيء.","warn");
     if(screen==="boot"){screen="unlock";render()}
-    if(vault)openConflict(row);
-    else toast("يوجد تعارض مزامنة — افتح الخزنة أولًا ثم اختر الحل",true);
+    toast("يوجد تعارض مزامنة — افتح الخزنة أولًا ثم اختر الحل",true);
   }
   if(screen==="main")render();
 }
@@ -1893,7 +1974,7 @@ function openConflict(row){
     closeSheet();
     try{
       if(!(await guardBeforeUpload())){if(screen==="main")renderMain();return}
-      await pushEnvelope(envelopeStr);toast("تم رفع نسخة هذا الجهاز")}catch(e){toast(e.message,true)}
+      await pushEnvelope(envelopeStr,{baseline:row.updated_at});toast("تم رفع نسخة هذا الجهاز")}catch(e){toast(e.message,true)}
     if(screen==="main")renderMain();
   };
   $("cfCloud").onclick=async()=>{closeSheet();
@@ -1915,7 +1996,7 @@ function openConflict(row){
       /* merged result must overwrite cloud even though it changed */
       try{
         if(!(await guardBeforeUpload())){renderMain();return}
-        await pushEnvelope(envelopeStr);toast("تم دمج النسختين ومزامنتهما")}
+        await pushEnvelope(envelopeStr,{baseline:row.updated_at});toast("تم دمج النسختين ومزامنتهما")}
       catch(e){meta.pending=true;saveMeta();toast("تم الدمج محليًا — ستُزامَن عند عودة الاتصال",true)}
       renderMain();
     }catch(e){toast(e.newerEnvelope?e.message
