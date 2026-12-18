@@ -1,7 +1,7 @@
-/* KHAZNA service worker — v2
+/* KHAZNA service worker — v3
    Network-first app shell, cache only as offline fallback.
    No forced reloads. Encrypted vault data (localStorage) untouched. */
-const CACHE = "khazna-v2";
+const CACHE = "khazna-v3";
 const ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE)

@@ -323,12 +323,72 @@ function convertBitwarden(data,existingItems){
   }
   return {items,duplicates,skipped,counts,total:list.length};
 }
+
+/* ---- biometric (WebAuthn PRF) wrapping: pure, testable ---- */
+const BIO_UNSUPPORTED_MSG="الفتح بالبصمة غير مدعوم على هذا الجهاز أو المتصفح — تبقى كلمة السر الرئيسية هي طريقة الفتح.";
+function b64urlEncode(bytes){
+  return b64encode(bytes).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+function b64urlDecode(str){
+  let t=String(str).replace(/-/g,"+").replace(/_/g,"/");
+  while(t.length%4)t+="=";
+  return b64decode(t);
+}
+async function bioWrapKey(prfOutput,wrapSaltBytes){
+  const base=await crypto.subtle.importKey("raw",prfOutput,"HKDF",false,["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    {name:"HKDF",hash:"SHA-256",salt:wrapSaltBytes,
+     info:new TextEncoder().encode("KHAZNA biometric wrap v1")},
+    base,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+function bioAad(envelopeSalt){
+  return new TextEncoder().encode("KHAZNA-BIO-V1|"+String(envelopeSalt||""));
+}
+async function wrapMasterPassword(password,prfOutput,envelopeSalt){
+  if(!prfOutput||prfOutput.length<16)throw new Error(BIO_UNSUPPORTED_MSG);
+  const wrapSalt=new Uint8Array(32);crypto.getRandomValues(wrapSalt);
+  const iv=new Uint8Array(12);crypto.getRandomValues(iv);
+  const key=await bioWrapKey(prfOutput,wrapSalt);
+  const ct=await crypto.subtle.encrypt(
+    {name:"AES-GCM",iv,additionalData:bioAad(envelopeSalt)},key,
+    new TextEncoder().encode(password));
+  return {wrapSalt:b64encode(wrapSalt),iv:b64encode(iv),
+          ciphertext:b64encode(new Uint8Array(ct))};
+}
+async function unwrapMasterPassword(record,prfOutput){
+  validateBioRecord(record);
+  if(!prfOutput||prfOutput.length<16)throw new Error(BIO_UNSUPPORTED_MSG);
+  const key=await bioWrapKey(prfOutput,b64decode(record.wrapSalt));
+  const pt=await crypto.subtle.decrypt(
+    {name:"AES-GCM",iv:b64decode(record.iv),additionalData:bioAad(record.envelopeSalt)},
+    key,b64decode(record.ciphertext));
+  return new TextDecoder().decode(pt);
+}
+function validateBioRecord(r){
+  if(!r||r.v!==1||typeof r.credentialId!=="string"||!r.credentialId||
+     typeof r.prfSalt!=="string"||typeof r.wrapSalt!=="string"||
+     typeof r.iv!=="string"||typeof r.ciphertext!=="string"||
+     typeof r.envelopeSalt!=="string"||!r.envelopeSalt)
+    throw new Error("بيانات بصمة غير صالحة على هذا الجهاز");
+  return r;
+}
+function bioRecordMatchesEnvelope(record,envelope){
+  try{validateBioRecord(record)}catch(e){return false}
+  return !!(envelope&&envelope.kdf&&record.envelopeSalt===envelope.kdf.salt);
+}
+function extractPrfOutput(extResults){
+  const first=extResults&&extResults.prf&&extResults.prf.results&&extResults.prf.results.first;
+  if(!first)throw new Error(BIO_UNSUPPORTED_MSG);
+  const bytes=first instanceof ArrayBuffer?new Uint8Array(first):new Uint8Array(first.buffer||first);
+  if(bytes.length<16)throw new Error(BIO_UNSUPPORTED_MSG);
+  return bytes;
+}
 /*PURE_END*/
 
 const CLOUD_URL="https://jboqlmrbgcxdexrwkbii.supabase.co";
 const CLOUD_KEY="sb_publishable_wdtwgiiuzTRy1ZT10ny5fw_Kfse1eaU";
 const CATEGORIES=["عام","بنوك","عمل","تسوق","تواصل","أخرى"];
-const LS={env:"khazna-envelope",session:"khazna-session",meta:"khazna-meta",email:"khazna-email",theme:"khazna-theme"};
+const LS={env:"khazna-envelope",session:"khazna-session",meta:"khazna-meta",email:"khazna-email",theme:"khazna-theme",bio:"khazna-biometric"};
 const INSTALL_URL="https://hussien-apps.github.io/Khazna/";
 let session=null, meta={}, envelopeStr=null;
 let vault=null, vaultKey=null, vaultSalt=null, vaultIter=KDF_ITERATIONS;
@@ -369,6 +429,141 @@ function setSync(msg,state){
 function syncPillHtml(){
   const msg=syncMsg||(session?"متزامنة عبر حسابك":"محلية فقط — سجّل دخولك للمزامنة");
   return "<span class='syncpill "+syncState+"'><i></i><span class='synctext'>"+esc(msg)+"</span></span>";
+}
+
+
+/* ---------- biometric unlock (WebAuthn PRF, this device only) ---------- */
+function loadBio(){
+  try{const r=JSON.parse(localStorage.getItem(LS.bio)||"null");
+    return r?validateBioRecord(r):null}catch(e){return null}
+}
+function saveBio(record){
+  try{localStorage.setItem(LS.bio,JSON.stringify(record))}catch(e){}
+}
+function clearBio(){try{localStorage.removeItem(LS.bio)}catch(e){}}
+function currentEnvelope(){
+  try{return envelopeStr?JSON.parse(envelopeStr):null}catch(e){return null}
+}
+function usableBio(){
+  const rec=loadBio();if(!rec)return null;
+  if(!bioRecordMatchesEnvelope(rec,currentEnvelope())){clearBio();return null}
+  return rec;
+}
+async function platformBioAvailable(){
+  try{
+    if(!window.isSecureContext||!window.PublicKeyCredential||
+       !navigator.credentials||!navigator.credentials.create||!navigator.credentials.get)
+      return false;
+    if(PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable)
+      return !!(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable());
+    return true;
+  }catch(e){return false}
+}
+async function getPrfOutput(credentialId,prfSaltBytes){
+  const assertion=await navigator.credentials.get({publicKey:{
+    challenge:crypto.getRandomValues(new Uint8Array(32)),
+    rpId:location.hostname,
+    allowCredentials:[{type:"public-key",id:b64urlDecode(credentialId)}],
+    userVerification:"required",timeout:120000,
+    extensions:{prf:{eval:{first:prfSaltBytes}}}
+  }});
+  if(!assertion)throw new Error(BIO_UNSUPPORTED_MSG);
+  return extractPrfOutput(assertion.getClientExtensionResults());
+}
+async function enableBiometric(password){
+  /* verify the master password against the current envelope first */
+  const env=currentEnvelope();
+  if(!env)throw new Error("لا توجد خزنة على هذا الجهاز بعد");
+  try{await openEnvelope(env,password)}
+  catch(e){throw new Error("كلمة السر الرئيسية غير صحيحة — حاول مرة أخرى.")}
+  if(!(await platformBioAvailable()))throw new Error(BIO_UNSUPPORTED_MSG);
+  const prfSalt=new Uint8Array(32);crypto.getRandomValues(prfSalt);
+  const userId=new Uint8Array(16);crypto.getRandomValues(userId);
+  const email=(session&&session.user&&session.user.email)||
+              localStorage.getItem(LS.email)||"khazna-user";
+  let cred;
+  try{
+    cred=await navigator.credentials.create({publicKey:{
+      challenge:crypto.getRandomValues(new Uint8Array(32)),
+      rp:{name:"خزنة | KHAZNA",id:location.hostname},
+      user:{id:userId,name:email,displayName:"خزنة"},
+      pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],
+      authenticatorSelection:{authenticatorAttachment:"platform",
+        userVerification:"required",residentKey:"preferred"},
+      attestation:"none",timeout:120000,
+      extensions:{prf:{eval:{first:prfSalt}}}
+    }});
+  }catch(e){
+    if(e&&e.name==="NotAllowedError")
+      throw new Error("أُلغي إنشاء مفتاح البصمة أو لم يتم التحقق — لم يُفعَّل شيء.");
+    throw new Error(BIO_UNSUPPORTED_MSG);
+  }
+  if(!cred||!cred.rawId)throw new Error(BIO_UNSUPPORTED_MSG);
+  const credentialId=b64urlEncode(new Uint8Array(cred.rawId));
+  /* PRF output is obtained on assertion; absent output = unsupported, no weaker fallback */
+  let prfOutput;
+  try{prfOutput=await getPrfOutput(credentialId,prfSalt)}
+  catch(e){
+    if(e&&e.message===BIO_UNSUPPORTED_MSG)throw e;
+    if(e&&e.name==="NotAllowedError")
+      throw new Error("أُلغي التحقق بالبصمة — لم يُفعَّل شيء.");
+    throw new Error(BIO_UNSUPPORTED_MSG);
+  }
+  const wrapped=await wrapMasterPassword(password,prfOutput,env.kdf.salt);
+  const record=Object.assign({v:1,credentialId,prfSalt:b64encode(prfSalt),
+    envelopeSalt:env.kdf.salt,createdAt:new Date().toISOString()},wrapped);
+  saveBio(record);
+  return record;
+}
+async function unlockWithBiometric(){
+  const rec=usableBio();
+  if(!rec)throw new Error("الفتح بالبصمة غير مفعّل على هذا الجهاز");
+  let prfOutput;
+  try{prfOutput=await getPrfOutput(rec.credentialId,b64decode(rec.prfSalt))}
+  catch(e){
+    if(e&&e.message===BIO_UNSUPPORTED_MSG)throw e;
+    if(e&&e.name==="NotAllowedError")
+      throw new Error("أُلغي التحقق بالبصمة — أدخل كلمة السر الرئيسية.");
+    throw new Error("تعذّر التحقق بالبصمة على هذا الجهاز — أدخل كلمة السر الرئيسية.");
+  }
+  const password=await unwrapMasterPassword(rec,prfOutput);
+  return openEnvelope(JSON.parse(envelopeStr),password);
+}
+async function rewrapBiometric(newPassword,newEnvelopeSalt){
+  const rec=loadBio();if(!rec)return "none";
+  try{
+    const prfOutput=await getPrfOutput(rec.credentialId,b64decode(rec.prfSalt));
+    const wrapped=await wrapMasterPassword(newPassword,prfOutput,newEnvelopeSalt);
+    saveBio(Object.assign({},rec,wrapped,{envelopeSalt:newEnvelopeSalt}));
+    return "ok";
+  }catch(e){clearBio();return "disabled"}
+}
+function openEnableBiometric(){
+  openSheet("<h2>👆 تفعيل الفتح بالبصمة</h2>"+
+    "<p class='muted'>على هذا الجهاز فقط. أدخل كلمة السر الرئيسية مرة واحدة للتحقق، "+
+    "ثم أكّد ببصمتك. تُحفظ كلمة السر ملفوفة بتشفير مفتاحه من بصمتك على الجهاز نفسه — "+
+    "لا تُرفع أي مادة بصمة للسحابة، وكلمة السر الرئيسية تظل مطلوبة على أي جهاز آخر "+
+    "وعند نسيانها لا يمكن الاسترجاع.</p>"+
+    "<div class='err' id='bioErr'></div>"+
+    pwField("bioPw","كلمة السر الرئيسية","current-password")+
+    "<div class='rowbtns'><button class='btn ghost' id='bioCancel'>إلغاء</button>"+
+    "<button class='btn gold' id='bioEnableBtn'>تفعيل بالبصمة</button></div>");
+  const err=m=>{const e=$("bioErr");e.textContent=m;e.style.display="block"};
+  $("bioCancel").onclick=()=>openSettings();
+  $("bioEnableBtn").onclick=async()=>{
+    const pw=$("bioPw").value;
+    if(!pw)return err("أدخل كلمة السر الرئيسية");
+    const b=$("bioEnableBtn");b.disabled=true;b.textContent="جارٍ التحقق… أكّد ببصمتك";
+    try{
+      await enableBiometric(pw);
+      closeSheet();toast("تم تفعيل الفتح بالبصمة على هذا الجهاز 👆");
+      openSettings();
+    }catch(e){
+      err(e.message);
+      b.disabled=false;b.textContent="تفعيل بالبصمة";
+    }
+  };
+  setTimeout(()=>{const i=$("bioPw");if(i)i.focus()},60);
 }
 
 /* ---------- Supabase REST (same account as MIZAN) ---------- */
@@ -477,6 +672,7 @@ async function persistVault(){
 async function adoptCloudEnvelope(row,note){
   checkEnvelope(JSON.parse(row.data));
   saveEnvelopeLocal(row.data);
+  usableBio(); /* clears biometric material if the cloud envelope has a different master salt */
   meta={userId:session?session.user.id:meta.userId,
     lastSyncedUpdatedAt:row.updated_at,lastSyncedHash:envelopeHash(row.data),pending:false};
   saveMeta();conflictRow=null;
@@ -692,9 +888,12 @@ function renderCreate(){
   };
 }
 function renderUnlock(){
+  const bioRec=usableBio();
   app.innerHTML=
   "<div class='card'><h2>🔒 الخزنة مقفلة</h2>"+
-  "<p class='muted'>أدخل كلمة السر الرئيسية لفتح الخزنة على هذا الجهاز.</p>"+
+  (bioRec?"<button class='btn gold block' id='bioUnlockBtn'>👆 الفتح بالبصمة</button>"+
+          "<p class='muted' style='text-align:center'>أو أدخل كلمة السر الرئيسية:</p>"
+         :"<p class='muted'>أدخل كلمة السر الرئيسية لفتح الخزنة على هذا الجهاز.</p>")+
   (syncMsg?"<p class='muted' id='syncStatus'>"+esc(syncMsg)+"</p>":"<p class='muted' id='syncStatus'></p>")+
   "<div class='err' id='unlockErr'></div>"+
   pwField("masterPw","كلمة السر الرئيسية","current-password")+
@@ -721,6 +920,20 @@ function renderUnlock(){
     }
   };
   $("masterPw").addEventListener("keydown",e=>{if(e.key==="Enter")$("unlockBtn").click()});
+  const bb=$("bioUnlockBtn");
+  if(bb)bb.onclick=async()=>{
+    bb.disabled=true;bb.textContent="جارٍ التحقق… أكّد ببصمتك";
+    try{
+      const opened=await unlockWithBiometric();
+      vault=opened.vault;vaultKey=opened.key;vaultSalt=opened.saltB64;vaultIter=opened.iterations;
+      unlockFails=0;screen="main";render();resetIdle();
+      if(conflictRow)openConflict(conflictRow);
+      else if(session)syncNow("unlock");
+    }catch(e){
+      err(e.message);
+      const b=$("bioUnlockBtn");if(b){b.disabled=false;b.textContent="👆 الفتح بالبصمة"}
+    }
+  };
   const lo=$("logoutBtn2");if(lo)lo.onclick=logout;
   const ta=$("toAuthBtn");if(ta)ta.onclick=()=>{screen="auth";render()};
   setTimeout(()=>{const i=$("masterPw");if(i)i.focus()},60);
@@ -870,6 +1083,10 @@ function openSettings(){
     "<p class='muted'>الحساب: "+(session?esc(session.user&&session.user.email||"مسجل الدخول"):"غير مسجل — الخزنة محلية فقط")+
     "<br>آخر حفظ سحابي: "+esc(fmtDate(meta.lastSyncedUpdatedAt))+
     "<br>القفل التلقائي بعد 5 دقائق خمول. النسخة الاحتياطية المنزّلة مشفرة بنفس كلمة السر الرئيسية.</p>"+
+    "<h3 style='margin:16px 0 6px'>👆 الفتح بالبصمة</h3>"+
+    "<p class='muted'>"+(usableBio()
+      ?"مفعّل على هذا الجهاز. البصمة تفتح الخزنة هنا فقط، وكلمة السر الرئيسية تظل مطلوبة على أي جهاز آخر."
+      :"غير مفعّل على هذا الجهاز. عند التفعيل تُلفّ كلمة السر الرئيسية بتشفير مفتاحه من بصمتك محليًا فقط، دون رفع أي شيء للسحابة.")+"</p>"+
     "<h3 style='margin:16px 0 6px'>🔗 رابط تثبيت خزنة</h3>"+
     "<p class='muted'>احفظ الرابط ده بره التليفون. لو غيّرت الجهاز افتحه وثبّت التطبيق وسجّل دخولك بإيميلك، فترجع خزنتك المشفرة وتفتحها بكلمة السر الرئيسية.</p>"+
     "<div class='installlink'>"+INSTALL_URL+"</div>"+
@@ -884,6 +1101,9 @@ function openSettings(){
     "<button class='btn ghost' id='setExport'>⬇ تنزيل نسخة احتياطية مشفرة</button>"+
     "<button class='btn ghost' id='setImport'>⬆ استيراد نسخة احتياطية مشفرة</button>"+
     "<button class='btn ghost' id='setBwImport'>⬆ استيراد من Bitwarden (JSON)</button>"+
+    (usableBio()
+      ?"<button class='btn danger' id='setBioDisable'>👆 إلغاء تفعيل الفتح بالبصمة</button>"
+      :"<button class='btn ghost' id='setBioEnable'>👆 تفعيل الفتح بالبصمة</button>")+
     "<button class='btn ghost' id='setChangeMaster'>🔑 تغيير كلمة السر الرئيسية</button>"+
     "<button class='btn ghost' id='setLock'>🔒 قفل الخزنة الآن</button>"+
     (session?"<button class='btn danger' id='setLogout'>تسجيل خروج الحساب</button>":"")+
@@ -904,6 +1124,15 @@ function openSettings(){
   $("setImport").onclick=()=>$("importFile").click();
   $("setBwImport").onclick=()=>$("bwFile").click();
   $("setChangeMaster").onclick=openChangeMaster;
+  const sbe=$("setBioEnable");if(sbe)sbe.onclick=openEnableBiometric;
+  const sbd=$("setBioDisable");
+  if(sbd)sbd.onclick=async()=>{
+    if(await confirmSheet("إلغاء تفعيل البصمة؟",
+      "ستُمسح مادة الفتح بالبصمة من هذا الجهاز، وستفتح الخزنة بكلمة السر الرئيسية فقط. "+
+      "بياناتك وخزنتك لا تتأثر.","إلغاء التفعيل")){
+      clearBio();toast("تم إلغاء الفتح بالبصمة على هذا الجهاز");openSettings();
+    }else openSettings();
+  };
   const ss=$("setSync");if(ss)ss.onclick=async()=>{closeSheet();await syncNow("manual");if(screen==="main")renderMain()};
   const sl=$("setLogin");if(sl)sl.onclick=()=>{closeSheet();lockVault(false);screen="auth";render()};
   const so=$("setLogout");if(so)so.onclick=async()=>{closeSheet();await logout()};
@@ -930,6 +1159,7 @@ $("importFile").addEventListener("change",async e=>{
       return;
     closeSheet();
     saveEnvelopeLocal(JSON.stringify(env));
+    usableBio(); /* clears biometric material if it belonged to another envelope */
     meta.pending=true;saveMeta();
     lockVault(false);screen="unlock";render();
     toast("تم الاستيراد — أدخل كلمة السر الرئيسية الخاصة بهذه النسخة");
@@ -959,7 +1189,8 @@ $("bwFile").addEventListener("change",async e=>{
 function openChangeMaster(){
   openSheet("<h2>تغيير كلمة السر الرئيسية</h2>"+
     "<p class='muted'>ستُعاد تشفير الخزنة كلها بالكلمة الجديدة وتُزامَن. "+
-    "بعد التغيير ستحتاج الكلمة الجديدة على كل أجهزتك.</p>"+MASTER_WARN+
+    "بعد التغيير ستحتاج الكلمة الجديدة على كل أجهزتك."+
+    (loadBio()?" الفتح بالبصمة مفعّل على هذا الجهاز: بعد التغيير سنطلب بصمتك لإعادة ربطه بالكلمة الجديدة، وإن ألغيت سيُعطَّل وتفعّله من الإعدادات.":"")+"</p>"+MASTER_WARN+
     "<div class='err' id='cmErr'></div>"+
     pwField("cm1","كلمة السر الرئيسية الجديدة","new-password")+
     "<div class='strength'><i id='cmBar'></i></div>"+
@@ -982,11 +1213,17 @@ function openChangeMaster(){
           toast("حل تعارض المزامنة أولًا ثم غيّر كلمة السر",true);return;
         }
       }
+      const hadBio=!!loadBio();
       const made=await makeEnvelope(vault,p1);
       vaultKey=made.key;vaultSalt=made.saltB64;vaultIter=made.iterations;
       saveEnvelopeLocal(JSON.stringify(made.envelope));
       meta.pending=true;saveMeta();closeSheet();
-      toast("تم تغيير كلمة السر الرئيسية وإعادة التشفير");
+      if(hadBio){
+        toast("تم تغيير كلمة السر — أكّد ببصمتك لإعادة ربط الفتح بالبصمة");
+        const r=await rewrapBiometric(p1,made.saltB64);
+        toast(r==="ok"?"تم تغيير كلمة السر الرئيسية وإعادة ربط البصمة 👆"
+                      :"تم تغيير كلمة السر الرئيسية — عُطّل الفتح بالبصمة، فعّله من الإعدادات",r!=="ok");
+      }else toast("تم تغيير كلمة السر الرئيسية وإعادة التشفير");
       if(session)uploadVault(false);renderMain();
     }catch(e){err(e.offline?"لا يوجد اتصال — لم يتغير شيء.":e.message);
       const b=$("cmSave");if(b)b.disabled=false}
