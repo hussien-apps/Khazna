@@ -117,7 +117,41 @@ footer{max-width:760px;margin:0 auto;padding:0 16px 30px;color:var(--muted);font
     <button class="lockbtn" id="lockBtn" style="display:none">🔒 قفل</button>
   </div>
 </header>
-<main id="app" aria-live="polite"></main>
+<main id="app" aria-live="polite"><div class="card"><h2>🔐 خزنة</h2>
+<p class="muted">جارٍ فتح الخزنة… لو طالت الشاشة دي أكتر من ثوانٍ هتظهر أزرار الإصلاح هنا تلقائيًا.</p></div></main>
+<script>
+/* Boot watchdog — independent of the main script. If the app has not
+   rendered within 8s (stuck service worker/cache, script error, slow
+   network), show recovery instead of an endless splash. Recovery never
+   touches the encrypted vault or biometric material in localStorage. */
+window.__khaznaBooted=false;
+setTimeout(function(){
+  if(window.__khaznaBooted)return;
+  var app=document.getElementById("app");if(!app)return;
+  app.innerHTML="<div class='card'><h2>الفتح تأخر — اختر الإصلاح</h2>"+
+   "<p class='muted'>خزنتك المشفرة سليمة على الجهاز وفي السحابة. جرّب بالترتيب:</p>"+
+   "<button class='btn block' id='wdReload'>إعادة تحميل</button>"+
+   "<button class='btn ghost block' id='wdFixSession'>إصلاح الدخول (يمسح جلسة الدخول فقط)</button>"+
+   "<button class='btn ghost block' id='wdFixSw'>إصلاح التحديث (يمسح كاش التطبيق فقط، لا بياناتك)</button></div>";
+  document.getElementById("wdReload").onclick=function(){location.reload()};
+  document.getElementById("wdFixSession").onclick=function(){
+    try{localStorage.removeItem("khazna-session")}catch(e){}
+    location.reload();};
+  document.getElementById("wdFixSw").onclick=function(){
+    var done=function(){location.reload()};
+    try{
+      var jobs=[];
+      if("serviceWorker" in navigator)
+        jobs.push(navigator.serviceWorker.getRegistrations().then(function(rs){
+          return Promise.all(rs.map(function(r){return r.unregister()}))}));
+      if(window.caches)
+        jobs.push(caches.keys().then(function(ks){
+          return Promise.all(ks.map(function(k){return caches.delete(k)}))}));
+      Promise.allSettled(jobs).then(done);
+    }catch(e){done()}
+  };
+},8000);
+</script>
 <footer>تشفير طرف-لطرف: PBKDF2 ‏(600 ألف تكرار) + AES-GCM-256 — كلمة السر الرئيسية لا تغادر جهازك أبدًا.</footer>
 <div class="overlay" id="overlay"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 <div id="toast" role="status"></div>
@@ -383,20 +417,42 @@ function extractPrfOutput(extResults){
   if(bytes.length<16)throw new Error(BIO_UNSUPPORTED_MSG);
   return bytes;
 }
+
+/* --- v4 anti-hang helpers (pure, testable) --- */
+const NET_TIMEOUT_MS=10000;
+function withTimeout(promise,ms,label){
+  let timer;
+  const timeout=new Promise((_,reject)=>{
+    timer=setTimeout(()=>{const e=new Error(label||"انتهت مهلة الاتصال — الشبكة بطيئة أو متقطعة. حاول مرة أخرى.");
+      e.timeout=true;reject(e)},ms);
+  });
+  return Promise.race([promise,timeout]).finally(()=>clearTimeout(timer));
+}
+function validSessionShape(x){
+  return !!(x&&typeof x==="object"&&typeof x.access_token==="string"&&x.access_token.length>10&&
+    x.user&&typeof x.user==="object"&&typeof x.user.id==="string"&&x.user.id.length>0);
+}
+function sessionExpiredError(){
+  const e=new Error("انتهت جلسة الدخول — سجّل دخولك مرة أخرى. خزنتك سليمة.");
+  e.sessionExpired=true;return e;
+}
 /*PURE_END*/
 
 const CLOUD_URL="https://jboqlmrbgcxdexrwkbii.supabase.co";
 const CLOUD_KEY="sb_publishable_wdtwgiiuzTRy1ZT10ny5fw_Kfse1eaU";
 const CATEGORIES=["عام","بنوك","عمل","تسوق","تواصل","أخرى"];
-const LS={env:"khazna-envelope",session:"khazna-session",meta:"khazna-meta",email:"khazna-email",theme:"khazna-theme",bio:"khazna-biometric"};
+const LS={env:"khazna-envelope",session:"khazna-session",meta:"khazna-meta",email:"khazna-email",theme:"khazna-theme",bio:"khazna-biometric",diag:"khazna-diag"};
 const INSTALL_URL="https://hussien-apps.github.io/Khazna/";
 let session=null, meta={}, envelopeStr=null;
 let vault=null, vaultKey=null, vaultSalt=null, vaultIter=KDF_ITERATIONS;
 let screen="boot", searchQ="", filterCat="الكل", shownIds=new Set();
 let syncMsg="", syncTimer=null, uploading=false, conflictRow=null, unlockFails=0;
+let syncing=false;
 let idleTimer=null, clipboardTimer=null, sortMode="fav", syncState="idle", installPrompt=null;
 
 try{session=JSON.parse(localStorage.getItem(LS.session)||"null")}catch(e){session=null}
+if(session&&!validSessionShape(session)){session=null;
+  try{localStorage.removeItem(LS.session)}catch(e){}} /* corrupt session: clear login only, vault/bio untouched */
 try{meta=JSON.parse(localStorage.getItem(LS.meta)||"{}")}catch(e){meta={}}
 envelopeStr=localStorage.getItem(LS.env)||null;
 
@@ -414,6 +470,28 @@ function saveSession(){try{
 function saveMeta(){try{localStorage.setItem(LS.meta,JSON.stringify(meta))}catch(e){}}
 function saveEnvelopeLocal(str){envelopeStr=str;try{
   if(str)localStorage.setItem(LS.env,str);else localStorage.removeItem(LS.env);}catch(e){}}
+function diagLog(where,err){
+  try{
+    const list=JSON.parse(localStorage.getItem(LS.diag)||"[]");
+    list.push({t:new Date().toISOString(),where:String(where||"").slice(0,40),
+      msg:String((err&&err.message)||err||"").slice(0,160)});
+    localStorage.setItem(LS.diag,JSON.stringify(list.slice(-20)));
+  }catch(e){}
+}
+function lastDiag(){
+  try{const l=JSON.parse(localStorage.getItem(LS.diag)||"[]");return l.length?l[l.length-1]:null}
+  catch(e){return null}
+}
+async function fixLogin(){
+  const ok=await confirmSheet("إصلاح الدخول؟",
+    "سيمسح هذا جلسة الدخول الحالية فقط ثم يطلب تسجيل الدخول من جديد. "+
+    "خزنتك المشفرة على الجهاز وفي السحابة، ومادة البصمة، لا تُمسّ أبدًا.","إصلاح الدخول");
+  if(!ok)return;
+  session=null;saveSession();conflictRow=null;
+  diagLog("fix-login","session cleared by user");
+  setSync("تم إصلاح الدخول — سجّل دخولك من جديد، خزنتك سليمة.");
+  screen="auth";render();toast("تم مسح جلسة الدخول فقط — سجّل دخولك من جديد");
+}
 function fmtDate(iso){
   if(!iso)return "لا توجد بعد";
   const d=new Date(iso); if(isNaN(d))return String(iso).slice(0,16).replace("T"," ");
@@ -464,7 +542,7 @@ async function getPrfOutput(credentialId,prfSaltBytes){
     challenge:crypto.getRandomValues(new Uint8Array(32)),
     rpId:location.hostname,
     allowCredentials:[{type:"public-key",id:b64urlDecode(credentialId)}],
-    userVerification:"required",timeout:120000,
+    userVerification:"required",timeout:60000,
     extensions:{prf:{eval:{first:prfSaltBytes}}}
   }});
   if(!assertion)throw new Error(BIO_UNSUPPORTED_MSG);
@@ -490,7 +568,7 @@ async function enableBiometric(password){
       pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],
       authenticatorSelection:{authenticatorAttachment:"platform",
         userVerification:"required",residentKey:"preferred"},
-      attestation:"none",timeout:120000,
+      attestation:"none",timeout:60000,
       extensions:{prf:{eval:{first:prfSalt}}}
     }});
   }catch(e){
@@ -583,9 +661,19 @@ async function cloudFetch(path,opts,useAuth){
   const headers=Object.assign({"apikey":CLOUD_KEY,"Content-Type":"application/json"},opts.headers||{});
   if(useAuth&&session)headers["Authorization"]="Bearer "+session.access_token;
   let res;
-  try{res=await fetch(CLOUD_URL+path,Object.assign({},opts,{headers}))}
-  catch(e){const err=new Error("offline");err.offline=true;throw err}
-  let body=null;const text=await res.text();
+  const ctrl=(typeof AbortController!=="undefined")?new AbortController():null;
+  const timer=ctrl?setTimeout(()=>ctrl.abort(),NET_TIMEOUT_MS):null;
+  try{
+    res=await withTimeout(fetch(CLOUD_URL+path,
+      Object.assign({},opts,{headers},ctrl?{signal:ctrl.signal}:{})),NET_TIMEOUT_MS+2000);
+  }catch(e){
+    if(e&&e.timeout){diagLog("cloud-timeout",path);throw e}
+    if(e&&e.name==="AbortError"){
+      const err=new Error("انتهت مهلة الاتصال — الشبكة بطيئة أو متقطعة. حاول مرة أخرى.");
+      err.timeout=true;diagLog("cloud-timeout",path);throw err}
+    const err=new Error("offline");err.offline=true;throw err;
+  }finally{if(timer)clearTimeout(timer)}
+  let body=null;const text=await withTimeout(res.text(),NET_TIMEOUT_MS);
   if(text){try{body=JSON.parse(text)}catch(e){body=null}}
   if(!res.ok){const err=new Error(cloudErrMsg(res.status,body));err.status=res.status;throw err}
   return body;
@@ -603,17 +691,24 @@ async function ensureFresh(){
         expires_at:body.expires_at,user:body.user||session.user};
       saveSession();return true;
     }
-  }catch(e){if(e.offline)throw e}
+  }catch(e){
+    if(e.offline||e.timeout)throw e;
+    if(e.status===400||e.status===401){ /* refresh token dead: clear login only */
+      session=null;saveSession();diagLog("refresh-dead",e);throw sessionExpiredError();}
+    diagLog("refresh",e);
+  }
   return false;
 }
 async function fetchCloudRow(){
-  if(!(await ensureFresh()))throw new Error("انتهت جلسة الدخول — سجّل دخولك مرة أخرى.");
+  if(!validSessionShape(session)){session=null;saveSession();throw sessionExpiredError()}
+  if(!(await ensureFresh()))throw sessionExpiredError();
   const rows=await cloudFetch("/rest/v1/khazna_vault?select=data,updated_at&user_id=eq."+
     encodeURIComponent(session.user.id),{method:"GET"},true);
   return Array.isArray(rows)&&rows.length?rows[0]:null;
 }
 async function pushEnvelope(str){
-  if(!(await ensureFresh()))throw new Error("انتهت جلسة الدخول — سجّل دخولك مرة أخرى.");
+  if(!validSessionShape(session)){session=null;saveSession();throw sessionExpiredError()}
+  if(!(await ensureFresh()))throw sessionExpiredError();
   const now=new Date().toISOString();
   const rows=await cloudFetch("/rest/v1/khazna_vault?on_conflict=user_id",{
     method:"POST",
@@ -689,6 +784,11 @@ async function adoptCloudEnvelope(row,note){
   toast("وصلت نسخة أحدث من السحابة — أدخل كلمة السر الرئيسية لفتحها");
 }
 async function syncNow(reason){
+  if(!session||syncing)return;
+  syncing=true;
+  try{await syncNowInner(reason)}finally{syncing=false}
+}
+async function syncNowInner(reason){
   if(!session)return;
   if((reason==="visible"||reason==="online")&&$("overlay").classList.contains("open"))return;
   if(meta.userId&&meta.userId!==session.user.id){meta={userId:session.user.id};saveMeta()}
@@ -696,8 +796,17 @@ async function syncNow(reason){
   let row;
   try{row=await fetchCloudRow()}
   catch(err){
-    setSync(err.offline?"📴 لا يوجد اتصال — خزنتك المحلية سليمة وستُزامَن عند العودة.":"⚠ "+err.message,err.offline?"off":"warn");
-    if(!envelopeStr&&screen==="boot"){screen="auth";render()}
+    diagLog("sync",err);
+    if(err.sessionExpired){
+      setSync("⚠ انتهت جلسة الدخول — سجّل دخولك مرة أخرى، خزنتك سليمة.","warn");
+      if(screen==="boot"||screen==="auth"){screen="auth";render()}
+      else if(screen==="unlock")render();
+      return;
+    }
+    setSync(err.offline?"📴 لا يوجد اتصال — خزنتك المحلية سليمة وستُزامَن عند العودة."
+      :err.timeout?"⏱ انتهت مهلة الاتصال — خزنتك المحلية سليمة، جرّب «مزامنة الآن»."
+      :"⚠ "+err.message,err.offline?"off":"warn");
+    if(screen==="boot"){screen=envelopeStr?"unlock":"auth";render()}
     return;
   }
   const decision=syncDecision({
@@ -781,6 +890,7 @@ const MASTER_WARN="<div class='warn'><b>⚠ تحذير مهم جدًا</b>"+
 
 /* ---------- screens ---------- */
 function render(){
+  window.__khaznaBooted=true;
   $("lockBtn").style.display=vault?"":"none";
   $("themeBtn").textContent=document.documentElement.dataset.theme==="dark"?"☀️":"🌙";
   if(screen==="reset")return renderReset();
@@ -788,7 +898,15 @@ function render(){
   if(screen==="create")return renderCreate();
   if(screen==="unlock")return renderUnlock();
   if(screen==="main")return renderMain();
-  app.innerHTML="<div class='card'><p class='muted'>جارٍ فتح الخزنة…</p></div>";
+  app.innerHTML="<div class='card'><h2>جارٍ فتح الخزنة…</h2>"+
+    "<p class='muted' id='syncStatus'>"+esc(syncMsg||"فحص جلسة الدخول والمزامنة — ثوانٍ وتنتهي، أو اختر:")+"</p>"+
+    (envelopeStr?"<button class='btn block' id='bootLocalBtn'>فتح الخزنة المحلية الآن</button>":"")+
+    "<button class='btn ghost block' id='bootRetryBtn'>إعادة المحاولة</button>"+
+    "<button class='btn ghost block' id='bootFixBtn'>إصلاح الدخول (يمسح الجلسة فقط)</button></div>";
+  const bl=$("bootLocalBtn");if(bl)bl.onclick=()=>{screen="unlock";render()};
+  $("bootRetryBtn").onclick=async()=>{await syncNow("retry");
+    if(screen==="boot"){screen=envelopeStr?"unlock":"auth";render()}};
+  $("bootFixBtn").onclick=fixLogin;
 }
 function renderAuth(){
   const lastEmail=localStorage.getItem(LS.email)||"";
@@ -805,6 +923,7 @@ function renderAuth(){
   "<button class='linkbtn' id='signupBtn'>إنشاء حساب جديد</button>"+
   "<button class='linkbtn' id='recoverBtn'>نسيت باسورد الحساب</button></div>"+
   (envelopeStr?"<button class='btn ghost block' id='localOnlyBtn'>فتح الخزنة المحلية على هذا الجهاز بدون دخول</button>":"")+
+  "<button class='linkbtn' id='fixLoginBtn'>بيعلّق في الدخول؟ إصلاح الدخول</button>"+
   "</div>"+MASTER_WARN;
   const err=m=>{const e=$("authErr");e.textContent=m;e.style.display="block"};
   const creds=()=>{
@@ -816,7 +935,7 @@ function renderAuth(){
   };
   $("loginBtn").onclick=async()=>{
     try{
-      const c=creds();$("loginBtn").disabled=true;
+      const c=creds();$("loginBtn").disabled=true;$("loginBtn").textContent="جارٍ تسجيل الدخول…";
       const body=await cloudFetch("/auth/v1/token?grant_type=password",
         {method:"POST",body:JSON.stringify(c)});
       if(!body||!body.access_token)throw new Error("تعذّر تسجيل الدخول — حاول مرة أخرى.");
@@ -825,10 +944,14 @@ function renderAuth(){
       saveSession();toast("تم تسجيل الدخول");
       screen="boot";render();await syncNow("login");
       if(screen==="boot"){screen=envelopeStr?"unlock":"create";render()}
-    }catch(e){err(e.offline?"لا يوجد اتصال بالنت — جرّب فتح الخزنة المحلية إن وُجدت.":e.message)}
-    finally{const b=$("loginBtn");if(b)b.disabled=false}
+    }catch(e){diagLog("login",e);
+      err(e.offline?"لا يوجد اتصال بالنت — جرّب فتح الخزنة المحلية إن وُجدت."
+        :e.timeout?"انتهت مهلة الاتصال — الشبكة بطيئة. حاول مرة أخرى أو افتح الخزنة المحلية."
+        :e.message)}
+    finally{const b=$("loginBtn");if(b){b.disabled=false;b.textContent="تسجيل الدخول"}}
   };
   $("signupBtn").onclick=async()=>{
+    $("signupBtn").disabled=true;
     try{
       const c=creds();
       const body=await cloudFetch("/auth/v1/signup?redirect_to="+encodeURIComponent(INSTALL_URL),{method:"POST",body:JSON.stringify(c)});
@@ -843,18 +966,22 @@ function renderAuth(){
       if(body&&body.user&&Array.isArray(body.user.identities)&&!body.user.identities.length)
         throw new Error("يوجد حساب بهذا الإيميل بالفعل — سجّل دخولك بدل إنشاء حساب.");
       toast("تم إنشاء الحساب — افتح إيميلك واضغط رابط التأكيد، ثم سجّل دخولك هنا.");
-    }catch(e){err(e.offline?"لا يوجد اتصال بالنت.":e.message)}
+    }catch(e){diagLog("signup",e);err(e.offline?"لا يوجد اتصال بالنت.":e.message)}
+    finally{const b=$("signupBtn");if(b)b.disabled=false}
   };
   $("recoverBtn").onclick=async()=>{
+    $("recoverBtn").disabled=true;
     try{
       const email=$("email").value.trim().toLowerCase();
       if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new Error("اكتب إيميلك أولًا");
       await cloudFetch("/auth/v1/recover?redirect_to="+encodeURIComponent(INSTALL_URL),{method:"POST",body:JSON.stringify({email})});
       toast("أرسلنا رابط إعادة تعيين باسورد الحساب إلى إيميلك إن كان مسجلًا.");
-    }catch(e){err(e.offline?"لا يوجد اتصال بالنت.":e.message)}
+    }catch(e){diagLog("recover",e);err(e.offline?"لا يوجد اتصال بالنت.":e.message)}
+    finally{const b=$("recoverBtn");if(b)b.disabled=false}
   };
   const lo=$("localOnlyBtn");
   if(lo)lo.onclick=()=>{screen="unlock";render()};
+  $("fixLoginBtn").onclick=fixLogin;
   $("acctPw").addEventListener("keydown",e=>{if(e.key==="Enter")$("loginBtn").click()});
 }
 function renderCreate(){
@@ -900,6 +1027,7 @@ function renderUnlock(){
   "<button class='btn block' id='unlockBtn'>فتح الخزنة</button>"+
   (session?"<button class='btn ghost block' id='logoutBtn2'>تسجيل خروج الحساب</button>"
           :"<button class='btn ghost block' id='toAuthBtn'>تسجيل دخول الحساب للمزامنة</button>")+
+  "<button class='linkbtn' id='fixLoginBtn2'>بيعلّق في الدخول؟ إصلاح الدخول</button>"+
   "</div>"+MASTER_WARN;
   const err=m=>{const e=$("unlockErr");e.textContent=m;e.style.display="block"};
   $("unlockBtn").onclick=async()=>{
@@ -936,6 +1064,7 @@ function renderUnlock(){
   };
   const lo=$("logoutBtn2");if(lo)lo.onclick=logout;
   const ta=$("toAuthBtn");if(ta)ta.onclick=()=>{screen="auth";render()};
+  $("fixLoginBtn2").onclick=fixLogin;
   setTimeout(()=>{const i=$("masterPw");if(i)i.focus()},60);
 }
 function safeUrl(u){
@@ -1390,15 +1519,31 @@ document.addEventListener("visibilitychange",()=>{
     try{history.replaceState(null,"",location.pathname+location.search)}catch(e){}
   }
   if(!navigator.onLine)setSync("📴 لا يوجد اتصال — تعمل محليًا، والتغييرات تنتظر المزامنة.","off");
-  render();
+  /* Show a usable screen immediately; sync runs in background and can
+     only move us from boot/auth — it never blocks opening the vault. */
+  if(envelopeStr){screen="unlock";render()}
+  else if(session){screen="boot";render()}
+  else{screen="auth";render()}
   if(session){
-    try{await syncNow("boot")}
-    catch(e){/* syncNow handles its own errors */}
+    const watchdog=setTimeout(()=>{
+      if(screen==="boot"){diagLog("boot-watchdog","sync exceeded 12s");
+        screen=envelopeStr?"unlock":"auth";render();
+        toast("الاتصال بطيء — فتحنا لك شاشة الدخول، والمزامنة تكمل في الخلفية",true);}
+    },12000);
+    try{await syncNow("boot")}catch(e){diagLog("boot",e)}
+    clearTimeout(watchdog);
     if(screen==="boot"){screen=envelopeStr?"unlock":"auth";render()}
-  }else{
-    screen=envelopeStr?"unlock":"auth";render();
   }
 })();
+window.addEventListener("error",e=>{
+  diagLog("window-error",e.message||"error");
+  if(screen==="boot"){screen=envelopeStr?"unlock":"auth";render()}
+});
+window.addEventListener("unhandledrejection",e=>{
+  diagLog("unhandled",e.reason);
+  if(screen==="boot"){screen=envelopeStr?"unlock":"auth";render()}
+  else toast("حدث خطأ غير متوقع — خزنتك سليمة، حاول مرة أخرى.",true);
+});
 if("serviceWorker" in navigator){
   navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"})
     .then(reg=>{reg.update().catch(()=>{})}).catch(()=>{});

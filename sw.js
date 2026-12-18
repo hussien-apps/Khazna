@@ -1,8 +1,12 @@
-/* KHAZNA service worker — v3
-   Network-first app shell, cache only as offline fallback.
-   No forced reloads. Encrypted vault data (localStorage) untouched. */
-const CACHE = "khazna-v3";
+/* KHAZNA service worker — v4 (anti-hang)
+   Network-first with a hard timeout: a slow network can never leave the
+   app stuck on a blank/loading screen — cached shell serves instead and
+   updates in the background. No forced reloads, no reload loop.
+   Encrypted vault data (localStorage) is never touched. */
+const CACHE = "khazna-v4";
 const ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png"];
+const NET_TIMEOUT_MS = 4000;
+
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE)
     .then((c) => Promise.allSettled(ASSETS.map((u) => c.add(new Request(u, {cache:"reload"})))))
@@ -19,15 +23,20 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== location.origin || url.pathname.endsWith("/sw.js")) return;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    try {
-      const res = await fetch(e.request, {cache:"no-cache"});
+    const cached = await cache.match(e.request, {ignoreSearch:true}) ||
+                   await cache.match("./index.html") || await cache.match("./");
+    const network = fetch(e.request, {cache:"no-cache"}).then((res) => {
       if (res && res.ok) cache.put(e.request, res.clone()).catch(()=>{});
       return res;
+    });
+    if (!cached) return network; /* first ever load: nothing cached yet */
+    /* Race: fresh network wins if fast; otherwise serve cache at once
+       (background fetch above still refreshes the cache for next open). */
+    const timeout = new Promise((resolve) => setTimeout(() => resolve(cached), NET_TIMEOUT_MS));
+    try {
+      return await Promise.race([network, timeout]);
     } catch (err) {
-      const hit = await cache.match(e.request, {ignoreSearch:true}) ||
-                  await cache.match("./index.html") || await cache.match("./");
-      if (hit) return hit;
-      throw err;
+      return cached;
     }
   })());
 });
