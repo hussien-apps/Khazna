@@ -466,6 +466,55 @@ function sessionExpiredError(){
   const e=new Error("انتهت جلسة الدخول — سجّل دخولك مرة أخرى. خزنتك سليمة.");
   e.sessionExpired=true;return e;
 }
+
+/* ---- master password policy (creation/change only; existing shorter
+   passwords still unlock — never applied on unlock) ---- */
+const MASTER_MIN_LENGTH=12;
+const COMMON_MASTER_PASSWORDS=new Set(["password1234","password12345","123456789012","123456789123","qwertyuiop12","qwerty123456","iloveyou1234","admin1234567","letmein12345","welcome12345","football1234","baseball1234","sunshine1234","princess1234","superman1234","trustno11234","starwars1234","whatever1234","freedom12345","computer1234","internet1234","samsung12345","google123456","facebook1234","khaled123456","ahmed1234567","mohamed12345","mohammed1234","egypt1234567","cairo1234567","saudi1234567","riyadh123456","jeddah123456","khazna123456","123123123123","111111111111","000000000000","121212121212","112233445566","1q2w3e4r5t6y","q1w2e3r4t5y6","abcd12345678","passw0rd1234","p@ssw0rd1234","changeme1234","secret123456"]);
+function masterPasswordError(pw){
+  pw=String(pw||"");
+  if(pw.length<MASTER_MIN_LENGTH)return "كلمة السر الرئيسية 12 حرفًا على الأقل.";
+  const norm=pw.toLowerCase();
+  if(COMMON_MASTER_PASSWORDS.has(norm))return "هذه كلمة سر شائعة جدًا وسهلة التخمين — اختر كلمة مختلفة تمامًا.";
+  if(/^(.)\1+$/.test(pw))return "كلمة السر مكررة الحرف نفسه — اختر كلمة أقوى.";
+  if("01234567890123456789".includes(norm)||"98765432109876543210".includes(norm)||
+     "abcdefghijklmnopqrstuvwxyz".includes(norm))
+    return "تسلسل متوقع سهل التخمين — اختر كلمة مختلفة.";
+  return null;
+}
+/* Length first, then variety. 0..6 for the bar. */
+function strengthScore(pw){
+  pw=String(pw||""); let s=0;
+  if(pw.length>=12)s+=3; else if(pw.length>=8)s+=1;
+  if(pw.length>=16)s++; if(pw.length>=20)s++;
+  let kinds=0;
+  if(/[a-z]/.test(pw))kinds++; if(/[A-Z]/.test(pw))kinds++;
+  if(/\d/.test(pw))kinds++; if(/[^A-Za-z0-9]/.test(pw))kinds++;
+  if(kinds>=3)s++; if(kinds>=4)s++;
+  if(masterPasswordError(pw)&&pw.length>=MASTER_MIN_LENGTH)s=Math.min(s,2);
+  return Math.min(s,6);
+}
+/* Atomic master-password change, in memory only: re-encrypt fully and
+   verify decryption with the new password BEFORE anything is written.
+   Throws (Arabic) on any failure; caller keeps the old envelope intact.
+   verifyFn is a test seam for simulated failure. */
+async function atomicChangeMaster(vault,newPassword,verifyFn){
+  const policy=masterPasswordError(newPassword);
+  if(policy)throw new Error(policy);
+  const made=await makeEnvelope(vault,newPassword);
+  let opened;
+  try{
+    opened=verifyFn?await verifyFn(made.envelope,newPassword)
+                   :(await openEnvelope(made.envelope,newPassword)).vault;
+  }catch(e){
+    throw new Error("فشل التحقق من التشفير بالكلمة الجديدة — لم يتغير شيء وخزنتك القديمة سليمة كما هي.");
+  }
+  const before=(vault.items||[]).length, after=(opened.items||[]).length;
+  if(before!==after)
+    throw new Error("فشل التحقق من اكتمال الخزنة بعد إعادة التشفير — لم يتغير شيء وخزنتك القديمة سليمة كما هي.");
+  return made;
+}
+
 /*PURE_END*/
 
 const CLOUD_URL="https://jboqlmrbgcxdexrwkbii.supabase.co";
@@ -938,13 +987,6 @@ document.addEventListener("click",e=>{
   if(b){const inp=$(b.getAttribute("data-show"));
     if(inp)inp.type=inp.type==="password"?"text":"password";}
 });
-function strengthScore(pw){
-  let s=0;
-  if(pw.length>=8)s++; if(pw.length>=12)s++; if(pw.length>=16)s++;
-  if(/[a-z]/.test(pw)&&/[A-Z]/.test(pw))s++;
-  if(/\d/.test(pw))s++; if(/[^A-Za-z0-9]/.test(pw))s++;
-  return Math.min(s,6);
-}
 function bindStrength(inputId,barId){
   const inp=$(inputId),bar=$(barId); if(!inp||!bar)return;
   inp.addEventListener("input",()=>{
@@ -1084,7 +1126,7 @@ function renderCreate(){
   "بها تُشفَّر كلمات مرورك على جهازك قبل أي مزامنة، ولا تغادر جهازك أبدًا.</p>"+
   MASTER_WARN+
   "<div class='err' id='createErr'></div>"+
-  pwField("master1","كلمة السر الرئيسية (12 حرفًا على الأقل يُفضَّل)","new-password")+
+  pwField("master1","كلمة السر الرئيسية (12 حرفًا على الأقل)","new-password")+
   "<div class='strength'><i id='strengthBar'></i></div>"+
   pwField("master2","تأكيد كلمة السر الرئيسية","new-password")+
   "<button class='btn gold block' id='createBtn'>إنشاء الخزنة</button></div>";
@@ -1092,7 +1134,7 @@ function renderCreate(){
   $("createBtn").onclick=async()=>{
     const err=m=>{const e=$("createErr");e.textContent=m;e.style.display="block"};
     const p1=$("master1").value,p2=$("master2").value;
-    if(p1.length<8)return err("كلمة السر الرئيسية 8 أحرف على الأقل — والأفضل 12 أو أكثر.");
+    const policyErr=masterPasswordError(p1); if(policyErr)return err(policyErr);
     if(p1!==p2)return err("تأكيد كلمة السر لا يطابق كلمة السر الرئيسية.");
     $("createBtn").disabled=true;$("createBtn").textContent="جارٍ إنشاء الخزنة وتشفيرها…";
     try{
@@ -1629,7 +1671,7 @@ function openChangeMaster(){
     "بعد التغيير ستحتاج الكلمة الجديدة على كل أجهزتك."+
     (loadBio()?" الفتح بالبصمة مفعّل على هذا الجهاز: بعد التغيير سنطلب بصمتك لإعادة ربطه بالكلمة الجديدة، وإن ألغيت سيُعطَّل وتفعّله من الإعدادات.":"")+"</p>"+MASTER_WARN+
     "<div class='err' id='cmErr'></div>"+
-    pwField("cm1","كلمة السر الرئيسية الجديدة","new-password")+
+    pwField("cm1","كلمة السر الرئيسية الجديدة (12 حرفًا على الأقل)","new-password")+
     "<div class='strength'><i id='cmBar'></i></div>"+
     pwField("cm2","تأكيد الكلمة الجديدة","new-password")+
     "<div class='rowbtns'><button class='btn ghost' id='cmCancel'>إلغاء</button>"+
@@ -1639,7 +1681,7 @@ function openChangeMaster(){
   $("cmSave").onclick=async()=>{
     const err=m=>{const e=$("cmErr");e.textContent=m;e.style.display="block"};
     const p1=$("cm1").value,p2=$("cm2").value;
-    if(p1.length<8)return err("8 أحرف على الأقل — والأفضل 12 أو أكثر.");
+    const policyErr=masterPasswordError(p1); if(policyErr)return err(policyErr);
     if(p1!==p2)return err("التأكيد لا يطابق الكلمة الجديدة.");
     $("cmSave").disabled=true;
     try{
@@ -1651,7 +1693,8 @@ function openChangeMaster(){
         }
       }
       const hadBio=!!loadBio();
-      const made=await makeEnvelope(vault,p1);
+      takeSnapshot(); /* encrypted snapshot of the old envelope first */
+      const made=await atomicChangeMaster(vault,p1); /* verified in memory */
       vaultKey=made.key;vaultSalt=made.saltB64;vaultIter=made.iterations;
       saveEnvelopeLocal(JSON.stringify(made.envelope));
       meta.pending=true;saveMeta();closeSheet();
