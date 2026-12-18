@@ -31,14 +31,21 @@ function safeId(id,seen){
 function validateVault(v){
   if(!v||typeof v!=="object"||!Array.isArray(v.items)) throw new Error("بيانات خزنة غير صالحة");
   const seenIds=new Set();
-  v.items=v.items.filter(it=>it&&typeof it==="object"&&typeof it.title==="string").map(it=>({
-    id:safeId(it.id,seenIds),title:it.title,url:String(it.url||""),
-    username:String(it.username||""),password:effectivePassword(it),
-    notes:String(it.notes||""),category:String(it.category||"عام"),favorite:!!it.favorite,
-    createdAt:it.createdAt||new Date().toISOString(),
-    updatedAt:it.updatedAt||it.createdAt||new Date().toISOString()}));
-  v.deleted=Array.isArray(v.deleted)?v.deleted.filter(d=>d&&SAFE_ID.test(String(d.id||""))&&d.at).map(d=>({id:String(d.id),at:d.at})):[];
-  v.version=1; v.updatedAt=v.updatedAt||new Date().toISOString();
+  /* Compat (phase 4 step 1): unknown fields on items, tombstones and the
+     vault itself are preserved verbatim, so an older client never deletes
+     fields it does not understand (e.g. future history/totp). */
+  v.items=v.items.filter(it=>it&&typeof it==="object"&&typeof it.title==="string").map(it=>{
+    const o=Object.assign({},it);
+    o.id=safeId(it.id,seenIds);o.title=it.title;o.url=String(it.url||"");
+    o.username=String(it.username||"");o.password=effectivePassword(it);
+    o.notes=String(it.notes||"");o.category=String(it.category||"عام");o.favorite=!!it.favorite;
+    o.createdAt=it.createdAt||new Date().toISOString();
+    o.updatedAt=it.updatedAt||it.createdAt||new Date().toISOString();
+    return o;});
+  v.deleted=Array.isArray(v.deleted)?v.deleted.filter(d=>d&&SAFE_ID.test(String(d.id||""))&&d.at)
+    .map(d=>Object.assign({},d,{id:String(d.id),at:d.at})):[];
+  if(typeof v.version!=="number")v.version=1;
+  v.updatedAt=v.updatedAt||new Date().toISOString();
   return v;
 }
 async function encryptWithKey(vault,key,saltB64,iterations){
@@ -56,8 +63,65 @@ async function decryptWithKey(envelope,key){
     {name:"AES-GCM",iv:b64decode(envelope.cipher.iv)},key,b64decode(envelope.ciphertext));
   return validateVault(JSON.parse(new TextDecoder().decode(pt)));
 }
+/* ---- compat release (phase 4 step 1): envelope version guard ----
+   The envelope-version check is the REAL protection: a client that meets
+   a newer envelope than it understands refuses to write over it (cloud or
+   local replacement) and asks for an update. The minimum app version in
+   app-version.json is only a UX improvement on top of this. Local editing
+   of the existing v1 vault stays allowed without sync. */
+const SUPPORTED_ENVELOPE_VERSION=1;
+const NEWER_ENVELOPE_MSG="خزنتك محدّثة بصيغة أحدث من هذا الإصدار. حدّث خزنة على هذا الجهاز أولًا — لن نكتب فوق بياناتك ولن نمسح شيئًا. يمكنك فتح نسختك المحلية والتحرير محليًا دون مزامنة حتى تحدّث.";
+function envelopeVersionOf(env){
+  return env&&typeof env.version==="number"?env.version:null;
+}
+function isNewerEnvelope(env){
+  const v=envelopeVersionOf(env);
+  return v!==null&&v>SUPPORTED_ENVELOPE_VERSION;
+}
+function newerEnvelopeError(){
+  const e=new Error(NEWER_ENVELOPE_MSG);e.newerEnvelope=true;return e;
+}
+function assertSupportedEnvelope(env){
+  if(isNewerEnvelope(env))throw newerEnvelopeError();
+  return env;
+}
+function cloudNewerBlocked(cloudVersion){
+  return typeof cloudVersion==="number"&&cloudVersion>SUPPORTED_ENVELOPE_VERSION;
+}
+/* Lowest-layer local-save guard: a newer/invalid envelope is never written
+   over the local vault. Locally generated v1 envelopes pass. */
+function assertCanSaveLocalEnvelope(str){
+  if(!str)return true;
+  let env;try{env=JSON.parse(str)}catch(e){throw new Error("ملف خزنة غير صالح")}
+  assertSupportedEnvelope(env);
+  if(!env||env.version!==SUPPORTED_ENVELOPE_VERSION)
+    throw new Error("ملف خزنة غير صالح");
+  return true;
+}
+/* Lowest-layer push guard: never upload over a newer cloud envelope, and
+   never sync while the version gate blocks (min version / unreachable
+   app-version.json). gate: "ok"|"min-blocked"|"unreachable"|"unknown". */
+function assertCanPushEnvelope(str,cloudVersion,gate){
+  assertCanSaveLocalEnvelope(str);
+  if(cloudNewerBlocked(cloudVersion))throw newerEnvelopeError();
+  if(gate==="min-blocked"){
+    const e=new Error("هذا الإصدار أقدم من الحد الأدنى المدعوم — حدّث خزنة أولًا. خزنتك المحلية سليمة ويمكنك فتحها والتحرير محليًا دون مزامنة.");
+    e.versionGate=true;throw e;
+  }
+  if(gate==="unreachable"||gate==="unknown"){
+    const e=new Error("تعذّر التحقق من إصدار التطبيق — فتح محلي دون مزامنة حتى يعود الاتصال. خزنتك المحلية سليمة ولم يُمسح أي شيء.");
+    e.versionGate=true;throw e;
+  }
+  return true;
+}
+function versionGateDecision(o){
+  if(!o||!o.fetched)return "unreachable";
+  if(typeof o.min==="number"&&o.current<o.min)return "min-blocked";
+  return "ok";
+}
 function checkEnvelope(env){
-  if(!env||env.app!=="KHAZNA"||env.kind!=="encrypted-vault"||!env.kdf||!env.cipher||
+  if(env&&env.app==="KHAZNA"&&env.kind==="encrypted-vault")assertSupportedEnvelope(env);
+  if(!env||env.app!=="KHAZNA"||env.kind!=="encrypted-vault"||env.version!==1||!env.kdf||!env.cipher||
      typeof env.ciphertext!=="string"||typeof env.kdf.salt!=="string"||
      typeof env.cipher.iv!=="string"||!(env.kdf.iterations>=100000))
     throw new Error("ملف خزنة غير صالح");
@@ -104,16 +168,22 @@ function mergeVaults(a,b){
   }
   const del=new Map();
   for(const src of [a,b]) for(const d of (src.deleted||[])){
-    if(!del.has(d.id)||String(d.at)>String(del.get(d.id))) del.set(d.id,d.at);
+    if(!del.has(d.id)||String(d.at)>String(del.get(d.id).at)) del.set(d.id,d);
   }
   const items=[];
   for(const it of byId.values()){
-    const at=del.get(it.id);
-    if(at&&String(at)>=String(it.updatedAt)) continue;
+    const tomb=del.get(it.id);
+    if(tomb&&String(tomb.at)>=String(it.updatedAt)) continue;
     items.push(it);
   }
-  return validateVault({version:1,updatedAt:new Date().toISOString(),items,
-    deleted:Array.from(del,([id,at])=>({id,at}))});
+  /* Unknown vault-level fields survive the merge (newer vault wins). */
+  const older=String(a.updatedAt||"")>String(b.updatedAt||"")?b:a;
+  const newer=older===a?b:a;
+  const base=Object.assign({},older,newer);
+  base.updatedAt=new Date().toISOString();base.items=items;
+  base.deleted=Array.from(del.values());
+  if(typeof base.version!=="number")base.version=1;
+  return validateVault(base);
 }
 function syncDecision(o){
   if(!o.localExists&&!o.cloudExists) return "create";
@@ -532,6 +602,9 @@ let vault=null, vaultKey=null, vaultSalt=null, vaultIter=KDF_ITERATIONS;
 let screen="boot", searchQ="", filterCat="الكل", shownIds=new Set();
 let syncMsg="", syncTimer=null, uploading=false, conflictRow=null, unlockFails=0;
 let syncing=false;
+const WEB_VERSION=16;
+let cloudEnvelopeVersion=0,newerNoticeShown=false;
+let versionGate="unknown",versionGateCheckedAt=0,versionGatePromise=null;
 let idleTimer=null, clipboardTimer=null, sortMode="fav", syncState="idle", installPrompt=null;
 
 try{session=JSON.parse(localStorage.getItem(LS.session)||"null")}catch(e){session=null}
@@ -539,6 +612,8 @@ if(session&&!validSessionShape(session)){session=null;
   try{localStorage.removeItem(LS.session)}catch(e){}} /* corrupt session: clear login only, vault/bio untouched */
 try{meta=JSON.parse(localStorage.getItem(LS.meta)||"{}")}catch(e){meta={}}
 envelopeStr=localStorage.getItem(LS.env)||null;
+if(typeof meta.cloudEnvelopeVersion==="number")
+  cloudEnvelopeVersion=meta.cloudEnvelopeVersion;
 
 const $=id=>document.getElementById(id);
 const app=$("app");
@@ -552,8 +627,48 @@ function saveSession(){try{
   if(session)localStorage.setItem(LS.session,JSON.stringify(session));
   else localStorage.removeItem(LS.session);}catch(e){}}
 function saveMeta(){try{localStorage.setItem(LS.meta,JSON.stringify(meta))}catch(e){}}
-function saveEnvelopeLocal(str){envelopeStr=str;try{
+function saveEnvelopeLocal(str){
+  /* Lowest layer: never write a newer/invalid envelope over the local
+     vault, whatever path asked. Throws before any write. */
+  assertCanSaveLocalEnvelope(str);
+  envelopeStr=str;try{
   if(str)localStorage.setItem(LS.env,str);else localStorage.removeItem(LS.env);}catch(e){}}
+function cloudNewer(){return cloudNewerBlocked(cloudEnvelopeVersion)}
+function noteCloudEnvelopeVersion(v){
+  cloudEnvelopeVersion=typeof v==="number"?v:0;
+  meta.cloudEnvelopeVersion=cloudEnvelopeVersion;saveMeta();
+  if(!cloudNewer())newerNoticeShown=false; /* cleared at first supported row */
+}
+function showNewerNoticeOnce(){
+  setSync("⚠ "+NEWER_ENVELOPE_MSG,"warn");
+  if(!newerNoticeShown){newerNoticeShown=true;toast(NEWER_ENVELOPE_MSG,true)}
+}
+/* Minimum-version gate: UX only (the envelope check above is the real
+   protection). Unreachable app-version.json = local open, no sync. */
+async function ensureVersionGate(){
+  if(versionGate==="ok")return versionGate;
+  if(versionGatePromise)return versionGatePromise;
+  if(versionGate!=="unknown"&&Date.now()-versionGateCheckedAt<60000)
+    return versionGate;
+  versionGatePromise=(async()=>{
+    try{
+      const res=await withTimeout(fetch("app-version.json",{cache:"no-cache"}),
+        NET_TIMEOUT_MS,"version fetch timeout");
+      if(!res.ok)throw new Error("version fetch failed");
+      const j=await res.json();
+      versionGate=versionGateDecision({fetched:true,current:WEB_VERSION,
+        min:typeof j.minWebVersion==="number"?j.minWebVersion:null});
+    }catch(e){versionGate="unreachable"}
+    versionGateCheckedAt=Date.now();
+    return versionGate;
+  })();
+  try{return await versionGatePromise}finally{versionGatePromise=null}
+}
+function gateSyncMessage(){
+  return versionGate==="min-blocked"
+    ?"⚠ هذا الإصدار أقدم من الحد الأدنى المدعوم — حدّث خزنة. تعمل محليًا دون مزامنة."
+    :"⚠ تعذّر التحقق من إصدار التطبيق — فتح محلي دون مزامنة حتى يعود الاتصال.";
+}
 function loadSnapshots(){
   try{const l=JSON.parse(localStorage.getItem(LS.snapshots)||"[]");
     return Array.isArray(l)?l.filter(x=>x&&typeof x.envelope==="string"):[]}catch(e){return[]}
@@ -664,7 +779,8 @@ async function enableBiometric(password){
   const env=currentEnvelope();
   if(!env)throw new Error("لا توجد خزنة على هذا الجهاز بعد");
   try{await openEnvelope(env,password)}
-  catch(e){throw new Error("كلمة السر الرئيسية غير صحيحة — حاول مرة أخرى.")}
+  catch(e){if(e.newerEnvelope)throw e;
+    throw new Error("كلمة السر الرئيسية غير صحيحة — حاول مرة أخرى.")}
   if(!(await platformBioAvailable()))throw new Error(BIO_UNSUPPORTED_MSG);
   const prfSalt=new Uint8Array(32);crypto.getRandomValues(prfSalt);
   const userId=new Uint8Array(16);crypto.getRandomValues(userId);
@@ -817,9 +933,23 @@ async function fetchCloudRow(){
   if(!(await ensureFresh()))throw sessionExpiredError();
   const rows=await cloudFetch("/rest/v1/khazna_vault?select=data,updated_at&user_id=eq."+
     encodeURIComponent(session.user.id),{method:"GET"},true);
-  return Array.isArray(rows)&&rows.length?rows[0]:null;
+  const row=Array.isArray(rows)&&rows.length?rows[0]:null;
+  let v=0;
+  if(row&&typeof row.data==="string"){
+    try{v=envelopeVersionOf(JSON.parse(row.data))||0}catch(e){v=0}
+  }
+  noteCloudEnvelopeVersion(v); /* computed from last fetch; supported row clears */
+  if(cloudNewer())throw newerEnvelopeError();
+  return row;
 }
 async function pushEnvelope(str){
+  /* Lowest layer: gate + fresh cloud-version check before ANY upload, so
+     no path (edit, conflict choice, merge, change master) can write over
+     a newer cloud envelope even if it never fetched first. */
+  await ensureVersionGate();
+  assertCanPushEnvelope(str,cloudEnvelopeVersion,versionGate);
+  await fetchCloudRow(); /* throws newerEnvelopeError; refreshes cloud version */
+  assertCanPushEnvelope(str,cloudEnvelopeVersion,versionGate);
   if(!validSessionShape(session)){session=null;saveSession();throw sessionExpiredError()}
   if(!(await ensureFresh()))throw sessionExpiredError();
   const now=new Date().toISOString();
@@ -828,8 +958,9 @@ async function pushEnvelope(str){
     headers:{"Prefer":"resolution=merge-duplicates,return=representation"},
     body:JSON.stringify({user_id:session.user.id,data:str,updated_at:now})},true);
   const stored=Array.isArray(rows)&&rows.length?rows[0].updated_at:now;
+  cloudEnvelopeVersion=SUPPORTED_ENVELOPE_VERSION;newerNoticeShown=false;
   meta={userId:session.user.id,lastSyncedUpdatedAt:stored,
-    lastSyncedHash:envelopeHash(str),pending:false,
+    lastSyncedHash:envelopeHash(str),pending:false,cloudEnvelopeVersion,
     lastSyncedCount:vault&&Array.isArray(vault.items)?vault.items.length:meta.lastSyncedCount};
   saveMeta();conflictRow=null;
   setSync("✅ تمت المزامنة — آخر حفظ سحابي "+fmtDate(stored),"ok");
@@ -859,7 +990,9 @@ async function uploadVault(force){
     return true;
   }catch(err){
     meta.pending=true;saveMeta();
-    setSync(err.offline?"📴 لا يوجد اتصال — توجد تغييرات تنتظر المزامنة."
+    if(err.newerEnvelope)showNewerNoticeOnce();
+    else if(err.versionGate)setSync(gateSyncMessage(),"warn");
+    else setSync(err.offline?"📴 لا يوجد اتصال — توجد تغييرات تنتظر المزامنة."
       :"⚠ تعذّرت المزامنة: "+err.message,err.offline?"off":"warn");
     if(force)throw err;
     return false;
@@ -867,6 +1000,10 @@ async function uploadVault(force){
 }
 function scheduleSync(){
   meta.pending=true;saveMeta();
+  if(cloudNewer()){showNewerNoticeOnce();return} /* local edit kept, no sync */
+  if(versionGate==="min-blocked"||versionGate==="unreachable"){
+    setSync(gateSyncMessage(),"warn");return;
+  }
   if(!session){setSync("💾 محفوظة على هذا الجهاز — سجّل دخولك للمزامنة.","warn");return}
   if(conflictRow){setSync("⚠ تعارض مزامنة — اختر الحل، لم يُمسح شيء.","warn");return}
   setSync("⏳ جارٍ الحفظ — تغييرات جديدة تُزامَن الآن…","busy");
@@ -885,7 +1022,8 @@ async function adoptCloudEnvelope(row,note){
   saveEnvelopeLocal(row.data);
   usableBio(); /* clears biometric material if the cloud envelope has a different master salt */
   meta={userId:session?session.user.id:meta.userId,
-    lastSyncedUpdatedAt:row.updated_at,lastSyncedHash:envelopeHash(row.data),pending:false};
+    lastSyncedUpdatedAt:row.updated_at,lastSyncedHash:envelopeHash(row.data),pending:false,
+    cloudEnvelopeVersion:SUPPORTED_ENVELOPE_VERSION};
   saveMeta();conflictRow=null;
   if(vault&&vaultKey){
     try{
@@ -908,12 +1046,24 @@ async function syncNow(reason){
 async function syncNowInner(reason){
   if(!session)return;
   if((reason==="visible"||reason==="online")&&$("overlay").classList.contains("open"))return;
-  if(meta.userId&&meta.userId!==session.user.id){meta={userId:session.user.id};saveMeta()}
+  if(meta.userId&&meta.userId!==session.user.id){
+    meta={userId:session.user.id,cloudEnvelopeVersion};saveMeta()}
+  await ensureVersionGate();
+  if(versionGate!=="ok"){
+    setSync(gateSyncMessage(),"warn"); /* local open/edit, no sync */
+    if(screen==="boot"){screen=envelopeStr?"unlock":"auth";render()}
+    return;
+  }
   setSync("⏳ جارٍ المزامنة — فحص النسخة السحابية…","busy");
   let row;
   try{row=await fetchCloudRow()}
   catch(err){
     diagLog("sync",err);
+    if(err.newerEnvelope){
+      showNewerNoticeOnce(); /* once, not every 30s */
+      if(screen==="boot"){screen=envelopeStr?"unlock":"auth";render()}
+      return;
+    }
     if(err.sessionExpired){
       setSync("⚠ انتهت جلسة الدخول — سجّل دخولك مرة أخرى، خزنتك سليمة.","warn");
       if(screen==="boot"||screen==="auth"){screen="auth";render()}
@@ -935,6 +1085,7 @@ async function syncNowInner(reason){
   if(decision==="none"){
     meta={userId:session.user.id,lastSyncedUpdatedAt:row.updated_at,
       lastSyncedHash:envelopeHash(envelopeStr),pending:false,
+      cloudEnvelopeVersion:SUPPORTED_ENVELOPE_VERSION,
       lastSyncedCount:vault&&Array.isArray(vault.items)?vault.items.length:meta.lastSyncedCount};
     saveMeta();conflictRow=null;
     setSync("✅ تمت المزامنة — آخر حفظ سحابي "+fmtDate(row.updated_at),"ok");
@@ -1138,6 +1289,7 @@ function renderCreate(){
     if(p1!==p2)return err("تأكيد كلمة السر لا يطابق كلمة السر الرئيسية.");
     $("createBtn").disabled=true;$("createBtn").textContent="جارٍ إنشاء الخزنة وتشفيرها…";
     try{
+      if(cloudNewer())throw newerEnvelopeError();
       vault=validateVault({version:1,updatedAt:new Date().toISOString(),items:[],deleted:[]});
       const made=await makeEnvelope(vault,p1);
       vaultKey=made.key;vaultSalt=made.saltB64;vaultIter=made.iterations;
@@ -1176,6 +1328,8 @@ function renderUnlock(){
       if(conflictRow)openConflict(conflictRow);
       else if(session)syncNow("unlock");
     }catch(e){
+      if(e.newerEnvelope){err(e.message);
+        const b=$("unlockBtn");if(b){b.disabled=false;b.textContent="فتح الخزنة"}return}
       unlockFails++;
       err("كلمة السر الرئيسية غير صحيحة — حاول مرة أخرى.");
       await new Promise(r=>setTimeout(r,Math.min(1000*unlockFails,5000)));
@@ -1551,6 +1705,8 @@ function openSettings(){
   document.querySelectorAll("[data-snap]").forEach(b=>{b.onclick=async()=>{
     const sn=loadSnapshots().find(x=>x.at===b.getAttribute("data-snap"));
     if(!sn)return;
+    try{checkEnvelope(JSON.parse(sn.envelope))}
+    catch(e){toast(e.message,true);return} /* newer snapshot: zero writes */
     if(!(await confirmSheet("استعادة هذه اللقطة؟",
       "لقطة بتاريخ "+fmtDate(sn.at)+(typeof sn.count==="number"?" وفيها "+sn.count+" عنصرًا":"")+
       ". ستُؤخذ لقطة من خزنتك الحالية أولًا، ثم تحل اللقطة محلها وتُزامَن بعد فحص التعارض.",
@@ -1617,7 +1773,7 @@ $("importFile").addEventListener("change",async e=>{
     meta.pending=true;saveMeta();
     lockVault(false);screen="unlock";render();
     toast("تم الاستيراد — أدخل كلمة السر الرئيسية الخاصة بهذه النسخة");
-  }catch(err){toast("ملف غير صالح: "+err.message,true)}
+  }catch(err){toast(err.newerEnvelope?err.message:"ملف غير صالح: "+err.message,true)}
 });
 $("bwFile").addEventListener("change",async e=>{
   const file=e.target.files[0];e.target.value="";
@@ -1685,6 +1841,7 @@ function openChangeMaster(){
     if(p1!==p2)return err("التأكيد لا يطابق الكلمة الجديدة.");
     $("cmSave").disabled=true;
     try{
+      if(cloudNewer())throw newerEnvelopeError(); /* zero local/cloud writes */
       if(session){
         const row=await fetchCloudRow();
         if(row&&row.data!==envelopeStr&&row.updated_at!==meta.lastSyncedUpdatedAt){
@@ -1705,7 +1862,8 @@ function openChangeMaster(){
                       :"تم تغيير كلمة السر الرئيسية — عُطّل الفتح بالبصمة، فعّله من الإعدادات",r!=="ok");
       }else toast("تم تغيير كلمة السر الرئيسية وإعادة التشفير");
       if(session)uploadVault(false);renderMain();
-    }catch(e){err(e.offline?"لا يوجد اتصال — لم يتغير شيء.":e.message);
+    }catch(e){err(e.newerEnvelope?e.message
+        :e.offline?"لا يوجد اتصال — لم يتغير شيء.":e.message);
       const b=$("cmSave");if(b)b.disabled=false}
   };
 }
@@ -1738,7 +1896,9 @@ function openConflict(row){
       await pushEnvelope(envelopeStr);toast("تم رفع نسخة هذا الجهاز")}catch(e){toast(e.message,true)}
     if(screen==="main")renderMain();
   };
-  $("cfCloud").onclick=async()=>{closeSheet();await adoptCloudEnvelope(row,"تم استخدام النسخة السحابية")};
+  $("cfCloud").onclick=async()=>{closeSheet();
+    try{await adoptCloudEnvelope(row,"تم استخدام النسخة السحابية")}
+    catch(e){toast(e.message,true);if(screen==="main")renderMain()}};
   $("cfMerge").onclick=async()=>{
     try{
       let cloudVault=null;
@@ -1758,7 +1918,8 @@ function openConflict(row){
         await pushEnvelope(envelopeStr);toast("تم دمج النسختين ومزامنتهما")}
       catch(e){meta.pending=true;saveMeta();toast("تم الدمج محليًا — ستُزامَن عند عودة الاتصال",true)}
       renderMain();
-    }catch(e){toast("تعذّر الدمج: كلمة سر غير صحيحة أو نسخة تالفة — لم يُمسح شيء",true)}
+    }catch(e){toast(e.newerEnvelope?e.message
+      :"تعذّر الدمج: كلمة سر غير صحيحة أو نسخة تالفة — لم يُمسح شيء",true)}
   };
 }
 function toggleTheme(){
