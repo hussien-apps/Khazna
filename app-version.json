@@ -1,7 +1,1 @@
-{
-  "versionCode": 15,
-  "versionName": "2.4",
-  "apkUrl": "https://hussien-apps.github.io/Khazna/khazna.apk",
-  "notes": "مرحلة 3 خطوة 1: لقطات مشفرة محلية قبل استبدال السحابة مع استعادة من الإعدادات، وحارس رفع عند انخفاض العناصر أكثر من النصف",
-  "sha256": "b729b69f5d0b2391b652a6a7f9b3ea9eea43132bc5d53167f4323836c1f3608c"
-}
+{"apkUrl":"https://hussien-apps.github.io/Khazna/khazna.apk","notes":"مرحلة 3 خطوة 2: نسخة احتياطية مشفرة في الأندرويد — حفظ واستعادة عبر منتقي الملفات بنفس صيغة الويب، مع ملخص قبل الاستعادة وتذكير غير مزعج","sha256":"eb1b931e32942de149cecb5492c2ad84c8ecdaee32a24a0099253c32c4cce0f5","versionCode":16,"versionName":"2.5"}
