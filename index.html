@@ -1106,10 +1106,12 @@ function safeUrl(u){
   return "";
 }
 
-/* Site icons: small favicon before each item. Privacy: the only request is
-   the site's own favicon from its own domain (https://<domain>/favicon.ico);
-   no username/password/title is sent. Can be turned off in settings, then
-   only the coloured initial letter shows. Browser cache handles reuse. */
+/* Site icons: small favicon before each item. Source chain: the site
+   itself (/favicon.ico, /apple-touch-icon.png, /favicon.png), then
+   DuckDuckGo, then Google icon services. Privacy: only the site's domain
+   is ever requested — never username/password/title. Can be turned off in
+   settings (covers the external services too), then only the coloured
+   initial letter shows. Browser cache handles reuse. */
 function faviconsOn(){try{return localStorage.getItem(LS.favicons)!=="off"}catch(e){return true}}
 function hostOf(s){
   if(!s)return "";
@@ -1123,17 +1125,52 @@ function hostOf(s){
   if(!/^[a-z]{2,}$/.test(t.slice(t.lastIndexOf(".")+1)))return "";
   return t;
 }
-function domainOf(it){return hostOf(it.url)||hostOf(it.title)}
+function iconCandidates(it){
+  const out=[];const push=d=>{if(d&&!out.includes(d))out.push(d)};
+  const pkg=/^androidapp:\/\//i.test(String(it.url||"").trim());
+  const d=hostOf(it.url);
+  if(d&&!pkg)push(d);
+  push(hostOf(it.title));
+  if(pkg&&d){
+    const labels=d.split(".");
+    if(labels.length>=2&&/^(com|org|net|io|co|app|sa|eg|ae|me|info)$/.test(labels[0]))
+      push(hostOf(labels[1]+"."+labels[0]));
+    push(d);
+  }
+  return out;
+}
+function iconSources(domain){
+  return ["https://"+domain+"/favicon.ico",
+    "https://"+domain+"/apple-touch-icon.png",
+    "https://"+domain+"/favicon.png",
+    "https://icons.duckduckgo.com/ip3/"+domain+".ico",
+    "https://www.google.com/s2/favicons?domain="+domain+"&sz=64"];
+}
+function nextIcon(img){
+  const rest=(img.dataset.srcs||"").split("|").filter(Boolean);
+  if(!rest.length){img.remove();return}
+  img.dataset.srcs=rest.slice(1).join("|");
+  img.src=rest[0];
+}
+function checkIcon(img){
+  if(img.naturalWidth&&img.naturalWidth<16)nextIcon(img);
+}
+function domainOf(it){return iconCandidates(it)[0]||""}
 const ICON_COLORS=["#0e4a54","#7a4b00","#5b3a8e","#8e3a3a","#2e6b34","#8e5a00","#33527a","#7a3355","#3a6b6b","#6b4a2e"];
 function iconColor(seed){let h=0;const s=String(seed||"").toLowerCase();
   for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;
   return ICON_COLORS[Math.abs(h)%ICON_COLORS.length]}
 function siteIconHtml(it){
-  const domain=domainOf(it);
+  const cands=iconCandidates(it);
+  const domain=cands[0]||"";
   const src=(it.title&&it.title.trim())?it.title.trim():domain;
   const letter=src?Array.from(src)[0].toUpperCase():"؟";
-  const img=(domain&&faviconsOn())
-    ?"<img src='https://"+esc(domain)+"/favicon.ico' alt='' loading='lazy' referrerpolicy='no-referrer' onerror='this.remove()'>":"";
+  let img="";
+  if(domain&&faviconsOn()){
+    const all=cands.flatMap(iconSources);
+    img="<img src='"+esc(all[0])+"' data-srcs='"+esc(all.slice(1).join("|"))+
+      "' alt='' loading='lazy' referrerpolicy='no-referrer' onerror='nextIcon(this)' onload='checkIcon(this)'>";
+  }
   return "<span class='siteicon' style='background:"+iconColor(domain||it.title)+"' aria-hidden='true'>"+esc(letter)+img+"</span>";
 }
 function renderMain(){
@@ -1286,6 +1323,7 @@ function openSettings(){
     "<button class='btn ghost' id='setShareLink'>مشاركة خزنة</button>"+
     (installPrompt?"<button class='btn gold' id='setInstall'>⬇ تثبيت التطبيق على هذا الجهاز</button>":"")+
     "<button class='btn ghost' id='setTheme'>"+(document.documentElement.dataset.theme==="dark"?"☀️ الوضع النهاري":"🌙 الوضع الليلي")+"</button>"+
+    "<p class='muted'>🖼 أيقونات المواقع: "+(faviconsOn()?"مفعّلة — تُجلب من الموقع نفسه، وإن لم يقدّم أيقونة يُرسل نطاقه فقط لخدمة أيقونات (DuckDuckGo/جوجل)، لا يُرسل اسم مستخدم ولا كلمة مرور أبدًا.":"موقوفة — يظهر الحرف الأول فقط ولا يُطلب أي شيء.")+"</p>"+
     "<button class='btn ghost' id='setFavicons'>"+(faviconsOn()?"🖼 إيقاف جلب أيقونات المواقع":"🖼 تفعيل جلب أيقونات المواقع")+"</button>"+
     "<button class='btn ghost' id='setGen'>🎲 مولّد كلمات سر قوية</button>"+
     (session?"<button class='btn ghost' id='setSync'>☁ مزامنة الآن</button>"

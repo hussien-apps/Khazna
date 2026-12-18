@@ -1,7 +1,7 @@
 {
-  "versionCode": 7,
-  "versionName": "1.6",
+  "versionCode": 8,
+  "versionName": "1.7",
   "apkUrl": "https://hussien-apps.github.io/Khazna/khazna.apk",
-  "notes": "تحديث مباشر داخل التطبيق: تنزيل وتثبيت دون متصفح",
-  "sha256": "f1cd55deee9b737834d30349def38dea1b46a01b3aa758ce1cdc6401e85a7c27"
+  "notes": "أيقونة الموقع الحقيقية قدام كل عنصر بدل الحرف",
+  "sha256": "c144ee4896c012e71433d4cbd2d2ecadfe1ee8cd74cba198784b6de64a5eea15"
 }
