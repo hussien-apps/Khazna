@@ -1,7 +1,7 @@
 {
-  "versionCode": 13,
-  "versionName": "2.2",
+  "versionCode": 14,
+  "versionName": "2.3",
   "apkUrl": "https://hussien-apps.github.io/Khazna/khazna.apk",
-  "notes": "تحديث مباشر أهدأ: التثبيت داخل التطبيق دون خروج لشاشات تأكيد كل مرة إن سمح النظام",
-  "sha256": "70b6459001afd8e12decec004842b3057d7722ac44de290d03c9aa1d4bdd2eb6"
+  "notes": "مرحلة 1 أمنية: قفل تلقائي عند الخلفية والخمول، حماية الشاشة والحافظة، مطابقة تعبئة دقيقة، وأيقونات من الموقع نفسه فقط افتراضيًا",
+  "sha256": "d7e322e86123fca61642bd30f200c07737f85561d6eed85a67b1a5d4a11d2bb9"
 }

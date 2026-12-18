@@ -121,7 +121,7 @@ footer{max-width:760px;margin:0 auto;padding:0 16px 30px;color:var(--muted);font
   <div class="row">
     <div>
       <h1>🔐 خزنة</h1>
-      <div class="sub">كلمات مرورك مشفرة على جهازك — السحابة لا ترى إلا نصًا مشفرًا</div>
+      <div class="sub">كلمات مرورك مشفرة على جهازك — سحابة خزنة لا ترى إلا نصًا مشفرًا</div>
     </div>
     <div class="spacer"></div>
     <button class="lockbtn" id="themeBtn" title="الوضع الليلي/النهاري" aria-label="تبديل الوضع الليلي والنهاري">🌙</button>
@@ -621,7 +621,7 @@ function sessionExpiredError(){
 const CLOUD_URL="https://jboqlmrbgcxdexrwkbii.supabase.co";
 const CLOUD_KEY="sb_publishable_wdtwgiiuzTRy1ZT10ny5fw_Kfse1eaU";
 const CATEGORIES=["عام","بنوك","عمل","تسوق","تواصل","أخرى"];
-const LS={env:"khazna-envelope",session:"khazna-session",meta:"khazna-meta",email:"khazna-email",theme:"khazna-theme",bio:"khazna-biometric",diag:"khazna-diag",favicons:"khazna-favicons"};
+const LS={env:"khazna-envelope",session:"khazna-session",meta:"khazna-meta",email:"khazna-email",theme:"khazna-theme",bio:"khazna-biometric",diag:"khazna-diag",favicons:"khazna-favicons",faviconExternal:"khazna-favicon-external"};
 const INSTALL_URL="https://hussien-apps.github.io/Khazna/";
 const JOIN_URL=INSTALL_URL+"?join=1";
 const APK_URL=INSTALL_URL+"khazna.apk";
@@ -1313,13 +1313,15 @@ function openTarget(url,title){
   return th?"https://"+th:"";
 }
 
-/* Site icons: small favicon before each item. Source chain: the site
-   itself (/favicon.ico, /apple-touch-icon.png, /favicon.png), then
-   DuckDuckGo, then Google icon services. Privacy: only the site's domain
-   is ever requested — never username/password/title. Can be turned off in
-   settings (covers the external services too), then only the coloured
-   initial letter shows. Browser cache handles reuse. */
+/* Site icons: small favicon before each item. Default source chain is
+   the site itself only (/favicon.ico, /apple-touch-icon.png,
+   /favicon.png), so nothing goes to a third party. DuckDuckGo/Google
+   icon services are a separate opt-in in settings (off by default,
+   including for existing users); when enabled only the domain is sent,
+   never username/password/title. Fetching can be turned off entirely,
+   then only the coloured initial letter shows. */
 function faviconsOn(){try{return localStorage.getItem(LS.favicons)!=="off"}catch(e){return true}}
+function faviconExternalOn(){try{return localStorage.getItem(LS.faviconExternal)==="on"}catch(e){return false}}
 function hostOf(s){
   if(!s)return "";
   let t=String(s).trim().toLowerCase();
@@ -1347,11 +1349,14 @@ function iconCandidates(it){
   return out;
 }
 function iconSources(domain){
-  return ["https://"+domain+"/favicon.ico",
+  const out=["https://"+domain+"/favicon.ico",
     "https://"+domain+"/apple-touch-icon.png",
-    "https://"+domain+"/favicon.png",
-    "https://icons.duckduckgo.com/ip3/"+domain+".ico",
-    "https://www.google.com/s2/favicons?domain="+domain+"&sz=64"];
+    "https://"+domain+"/favicon.png"];
+  if(faviconExternalOn()){
+    out.push("https://icons.duckduckgo.com/ip3/"+domain+".ico",
+      "https://www.google.com/s2/favicons?domain="+domain+"&sz=64");
+  }
+  return out;
 }
 function nextIcon(img){
   const rest=(img.dataset.srcs||"").split("|").filter(Boolean);
@@ -1563,8 +1568,10 @@ function openSettings(){
     "<button class='btn ghost' id='setShareLink'>مشاركة خزنة</button>"+
     (installPrompt?"<button class='btn gold' id='setInstall'>⬇ تثبيت التطبيق على هذا الجهاز</button>":"")+
     "<button class='btn ghost' id='setTheme'>"+(document.documentElement.dataset.theme==="dark"?"☀️ الوضع النهاري":"🌙 الوضع الليلي")+"</button>"+
-    "<p class='muted'>🖼 أيقونات المواقع: "+(faviconsOn()?"مفعّلة — تُجلب من الموقع نفسه، وإن لم يقدّم أيقونة يُرسل نطاقه فقط لخدمة أيقونات (DuckDuckGo/جوجل)، لا يُرسل اسم مستخدم ولا كلمة مرور أبدًا.":"موقوفة — يظهر الحرف الأول فقط ولا يُطلب أي شيء.")+"</p>"+
+    "<p class='muted'>🖼 أيقونات المواقع: "+(faviconsOn()?"مفعّلة — تُجلب من الموقع نفسه فقط، ولا يُرسل أي شيء لطرف ثالث.":"موقوفة — يظهر الحرف الأول فقط ولا يُطلب أي شيء.")+"</p>"+
     "<button class='btn ghost' id='setFavicons'>"+(faviconsOn()?"🖼 إيقاف جلب أيقونات المواقع":"🖼 تفعيل جلب أيقونات المواقع")+"</button>"+
+    "<p class='muted'>"+(faviconExternalOn()?"خدمات الأيقونات الخارجية مفعّلة باختيارك: إن لم يقدّم الموقع أيقونة يُرسل نطاقه فقط إلى DuckDuckGo/جوجل — لا اسم مستخدم ولا كلمة مرور أبدًا، لكنهما يعرفان أن هذا النطاق في خزنتك.":"خدمات الأيقونات الخارجية (DuckDuckGo/جوجل) موقوفة افتراضيًا لحماية خصوصيتك: تفعيلها يعني إرسال نطاق الموقع لطرف ثالث عند غياب أيقونته، فيعرف أن النطاق في خزنتك.")+"</p>"+
+    "<button class='btn ghost' id='setFaviconExternal'>"+(faviconExternalOn()?"إيقاف خدمات الأيقونات الخارجية":"تفعيل خدمات الأيقونات الخارجية (اختياري)")+"</button>"+
     "<button class='btn ghost' id='setGen'>🎲 مولّد كلمات سر قوية</button>"+
     (session?"<button class='btn ghost' id='setSync'>☁ مزامنة الآن</button>"
             :"<button class='btn' id='setLogin'>تسجيل دخول الحساب للمزامنة</button>")+
@@ -1592,6 +1599,11 @@ function openSettings(){
   $("setFavicons").onclick=()=>{
     try{localStorage.setItem(LS.favicons,faviconsOn()?"off":"on")}catch(e){}
     toast(faviconsOn()?"فُعّلت أيقونات المواقع":"أُوقف جلب الأيقونات — ستظهر الحروف");
+    openSettings();if(screen==="main")renderMain();
+  };
+  $("setFaviconExternal").onclick=()=>{
+    try{localStorage.setItem(LS.faviconExternal,faviconExternalOn()?"off":"on")}catch(e){}
+    toast(faviconExternalOn()?"فُعّلت خدمات الأيقونات الخارجية":"أُوقفت — الأيقونات من الموقع نفسه فقط");
     openSettings();if(screen==="main")renderMain();
   };
   $("setGen").onclick=openGenerator;
