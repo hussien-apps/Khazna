@@ -125,6 +125,21 @@ function syncDecision(o){
   if(o.localChanged) return "upload";
   return "conflict"; /* differ but no sync baseline: never guess */
 }
+const SNAPSHOT_MAX=5;
+function addSnapshot(list,snap){
+  const out=(Array.isArray(list)?list:[]).filter(x=>x&&typeof x.envelope==="string");
+  if(out.length&&out[out.length-1].envelope===snap.envelope)return out.slice(-SNAPSHOT_MAX);
+  out.push(snap);
+  return out.slice(-SNAPSHOT_MAX);
+}
+function uploadGuardTripped(newCount,lastSyncedCount){
+  if(typeof newCount!=="number"||typeof lastSyncedCount!=="number")return false;
+  if(lastSyncedCount<=0)return false;
+  return newCount===0||newCount<lastSyncedCount*0.5;
+}
+function cloudUnavailableMessage(status){
+  return status>=500?"خدمة السحابة غير متاحة مؤقتًا — خزنتك المحلية سليمة ولم يُمسح أي شيء. حاول مرة أخرى لاحقًا.":null;
+}
 function envelopeHash(s){
   let h1=5381,h2=52711;
   for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);
@@ -456,7 +471,7 @@ function sessionExpiredError(){
 const CLOUD_URL="https://jboqlmrbgcxdexrwkbii.supabase.co";
 const CLOUD_KEY="sb_publishable_wdtwgiiuzTRy1ZT10ny5fw_Kfse1eaU";
 const CATEGORIES=["عام","بنوك","عمل","تسوق","تواصل","أخرى"];
-const LS={env:"khazna-envelope",session:"khazna-session",meta:"khazna-meta",email:"khazna-email",theme:"khazna-theme",bio:"khazna-biometric",diag:"khazna-diag",favicons:"khazna-favicons",faviconExternal:"khazna-favicon-external"};
+const LS={env:"khazna-envelope",session:"khazna-session",meta:"khazna-meta",email:"khazna-email",theme:"khazna-theme",bio:"khazna-biometric",diag:"khazna-diag",favicons:"khazna-favicons",faviconExternal:"khazna-favicon-external",snapshots:"khazna-snapshots"};
 const INSTALL_URL="https://hussien-apps.github.io/Khazna/";
 const JOIN_URL=INSTALL_URL+"?join=1";
 const APK_URL=INSTALL_URL+"khazna.apk";
@@ -490,6 +505,33 @@ function saveSession(){try{
 function saveMeta(){try{localStorage.setItem(LS.meta,JSON.stringify(meta))}catch(e){}}
 function saveEnvelopeLocal(str){envelopeStr=str;try{
   if(str)localStorage.setItem(LS.env,str);else localStorage.removeItem(LS.env);}catch(e){}}
+function loadSnapshots(){
+  try{const l=JSON.parse(localStorage.getItem(LS.snapshots)||"[]");
+    return Array.isArray(l)?l.filter(x=>x&&typeof x.envelope==="string"):[]}catch(e){return[]}
+}
+function takeSnapshot(){
+  if(!envelopeStr)return false;
+  const count=vault&&Array.isArray(vault.items)?vault.items.length
+    :(typeof meta.lastSyncedCount==="number"?meta.lastSyncedCount:null);
+  const list=addSnapshot(loadSnapshots(),
+    {at:new Date().toISOString(),count,envelope:envelopeStr});
+  try{localStorage.setItem(LS.snapshots,JSON.stringify(list));return true}catch(e){return false}
+}
+async function guardBeforeUpload(){
+  const count=vault&&Array.isArray(vault.items)?vault.items.length:null;
+  if(!uploadGuardTripped(count,meta.lastSyncedCount))return true;
+  if(meta.guardDeclinedHash===envelopeHash(envelopeStr))return false;
+  const ok=await confirmSheet("⚠ توقف قبل الرفع",
+    "عدد العناصر المراد رفعها الآن "+count+"، بينما آخر نسخة معروفة في السحابة فيها "+
+    meta.lastSyncedCount+" عنصرًا. هذا انخفاض كبير وقد يمسح عناصر من السحابة. "+
+    "هل أنت متأكد أنك تريد رفع هذه النسخة الأصغر؟","نعم، ارفع رغم الانخفاض");
+  if(!ok){
+    meta.guardDeclinedHash=envelopeHash(envelopeStr);meta.pending=true;saveMeta();
+    setSync("⚠ أُوقف الرفع لحماية خزنتك — النسخة السحابية لم تُمسّ.","warn");
+    return false;
+  }
+  return true;
+}
 function diagLog(where,err){
   try{
     const list=JSON.parse(localStorage.getItem(LS.diag)||"[]");
@@ -674,6 +716,8 @@ function cloudErrMsg(status,body){
   if(/rate limit|too many/i.test(m))return "محاولات كثيرة — انتظر دقائق ثم حاول مرة أخرى.";
   if(status===401||status===403)return "انتهت جلسة الدخول — سجّل دخولك مرة أخرى.";
   if(status===404)return "جدول الخزنة غير مهيأ بعد في السحابة — أخبر ياسمين لإكمال الإعداد.";
+  const un=cloudUnavailableMessage(status);if(un)return un;
+  if(/paused|unavailable|maintenance/i.test(m))return "خدمة السحابة غير متاحة مؤقتًا — خزنتك المحلية سليمة ولم يُمسح أي شيء. حاول مرة أخرى لاحقًا.";
   return m||("تعذّر الاتصال بالسحابة (رمز "+status+") — خزنتك المحلية سليمة.");
 }
 async function cloudFetch(path,opts,useAuth){
@@ -736,7 +780,8 @@ async function pushEnvelope(str){
     body:JSON.stringify({user_id:session.user.id,data:str,updated_at:now})},true);
   const stored=Array.isArray(rows)&&rows.length?rows[0].updated_at:now;
   meta={userId:session.user.id,lastSyncedUpdatedAt:stored,
-    lastSyncedHash:envelopeHash(str),pending:false};
+    lastSyncedHash:envelopeHash(str),pending:false,
+    lastSyncedCount:vault&&Array.isArray(vault.items)?vault.items.length:meta.lastSyncedCount};
   saveMeta();conflictRow=null;
   setSync("✅ تمت المزامنة — آخر حفظ سحابي "+fmtDate(stored),"ok");
   return stored;
@@ -760,6 +805,7 @@ async function uploadVault(force){
         return false;
       }
     }
+    if(!(await guardBeforeUpload()))return false;
     await pushEnvelope(envelopeStr);
     return true;
   }catch(err){
@@ -786,6 +832,7 @@ async function persistVault(){
 }
 async function adoptCloudEnvelope(row,note){
   checkEnvelope(JSON.parse(row.data));
+  if(row.data!==envelopeStr)takeSnapshot();
   saveEnvelopeLocal(row.data);
   usableBio(); /* clears biometric material if the cloud envelope has a different master salt */
   meta={userId:session?session.user.id:meta.userId,
@@ -794,6 +841,7 @@ async function adoptCloudEnvelope(row,note){
   if(vault&&vaultKey){
     try{
       vault=await decryptWithKey(JSON.parse(row.data),vaultKey);
+      meta.lastSyncedCount=vault.items.length;saveMeta();
       const env=JSON.parse(row.data);vaultSalt=env.kdf.salt;vaultIter=env.kdf.iterations;
       setSync("✅ تمت المزامنة من السحابة — "+fmtDate(row.updated_at),"ok");
       render();toast(note||"تم تحديث الخزنة من السحابة");return;
@@ -837,7 +885,8 @@ async function syncNowInner(reason){
   if(decision==="create"){screen="create";render();return}
   if(decision==="none"){
     meta={userId:session.user.id,lastSyncedUpdatedAt:row.updated_at,
-      lastSyncedHash:envelopeHash(envelopeStr),pending:false};
+      lastSyncedHash:envelopeHash(envelopeStr),pending:false,
+      lastSyncedCount:vault&&Array.isArray(vault.items)?vault.items.length:meta.lastSyncedCount};
     saveMeta();conflictRow=null;
     setSync("✅ تمت المزامنة — آخر حفظ سحابي "+fmtDate(row.updated_at),"ok");
     if(screen==="boot"){screen="unlock";render()}
@@ -1418,6 +1467,12 @@ function openSettings(){
     "<button class='btn ghost' id='setGen'>🎲 مولّد كلمات سر قوية</button>"+
     (session?"<button class='btn ghost' id='setSync'>☁ مزامنة الآن</button>"
             :"<button class='btn' id='setLogin'>تسجيل دخول الحساب للمزامنة</button>")+
+    "<h3 style='margin:16px 0 6px'>🕘 لقطات محلية قبل الاستبدال</h3>"+
+    "<p class='muted'>قبل استبدال خزنتك بنسخة السحابة أو استعادة لقطة، تُحفظ لقطة مشفرة محلية تلقائيًا (آخر 5). الاستعادة لا تحذف الحالية: تُؤخذ لقطة منها أولًا.</p>"+
+    (loadSnapshots().length?loadSnapshots().slice().reverse().map((sn,i)=>
+      "<button class='btn ghost' data-snap='"+esc(sn.at)+"'>استعادة لقطة "+esc(fmtDate(sn.at))+
+      (typeof sn.count==="number"?" — "+sn.count+" عنصرًا":"")+"</button>").join("")
+      :"<p class='muted'>لا لقطات بعد — ستظهر هنا تلقائيًا عند أول استبدال من السحابة.</p>")+
     "<button class='btn ghost' id='setExport'>⬇ تنزيل نسخة احتياطية مشفرة</button>"+
     "<button class='btn ghost' id='setImport'>⬆ استيراد نسخة احتياطية مشفرة</button>"+
     "<button class='btn ghost' id='setBwImport'>⬆ استيراد من Bitwarden (JSON)</button>"+
@@ -1451,6 +1506,30 @@ function openSettings(){
   };
   $("setGen").onclick=openGenerator;
   $("setLock").onclick=()=>{closeSheet();lockVault(true)};
+  document.querySelectorAll("[data-snap]").forEach(b=>{b.onclick=async()=>{
+    const sn=loadSnapshots().find(x=>x.at===b.getAttribute("data-snap"));
+    if(!sn)return;
+    if(!(await confirmSheet("استعادة هذه اللقطة؟",
+      "لقطة بتاريخ "+fmtDate(sn.at)+(typeof sn.count==="number"?" وفيها "+sn.count+" عنصرًا":"")+
+      ". ستُؤخذ لقطة من خزنتك الحالية أولًا، ثم تحل اللقطة محلها وتُزامَن بعد فحص التعارض.",
+      "استعادة اللقطة"))){openSettings();return}
+    takeSnapshot();
+    closeSheet();
+    saveEnvelopeLocal(sn.envelope);
+    usableBio();
+    meta.pending=true;delete meta.guardDeclinedHash;saveMeta();
+    if(vaultKey){
+      try{
+        vault=await decryptWithKey(JSON.parse(sn.envelope),vaultKey);
+        const env=JSON.parse(sn.envelope);vaultSalt=env.kdf.salt;vaultIter=env.kdf.iterations;
+        renderMain();toast("تمت استعادة اللقطة — ستُزامَن الآن");
+        if(session)uploadVault(false);
+        return;
+      }catch(e){/* different master password: lock and ask */}
+    }
+    lockVault(false);screen="unlock";render();
+    toast("تمت استعادة اللقطة — أدخل كلمة سرها الرئيسية");
+  }});
   $("setExport").onclick=exportBackup;
   $("setImport").onclick=()=>$("importFile").click();
   $("setBwImport").onclick=()=>$("bwFile").click();
@@ -1490,6 +1569,7 @@ $("importFile").addEventListener("change",async e=>{
       "وبعد فتحها ستُزامَن إلى السحابة (مع فحص أي تعارض أولًا).","استيراد")))
       return;
     closeSheet();
+    takeSnapshot();
     saveEnvelopeLocal(JSON.stringify(env));
     usableBio(); /* clears biometric material if it belonged to another envelope */
     meta.pending=true;saveMeta();
@@ -1610,7 +1690,9 @@ function openConflict(row){
   $("cfLater").onclick=closeSheet;
   $("cfLocal").onclick=async()=>{
     closeSheet();
-    try{await pushEnvelope(envelopeStr);toast("تم رفع نسخة هذا الجهاز")}catch(e){toast(e.message,true)}
+    try{
+      if(!(await guardBeforeUpload())){if(screen==="main")renderMain();return}
+      await pushEnvelope(envelopeStr);toast("تم رفع نسخة هذا الجهاز")}catch(e){toast(e.message,true)}
     if(screen==="main")renderMain();
   };
   $("cfCloud").onclick=async()=>{closeSheet();await adoptCloudEnvelope(row,"تم استخدام النسخة السحابية")};
@@ -1623,11 +1705,14 @@ function openConflict(row){
         if(!pw){openConflict(row);return}
         cloudVault=(await openEnvelope(JSON.parse(row.data),pw)).vault;
       }
+      takeSnapshot();
       vault=mergeVaults(vault,cloudVault);
       closeSheet();
       await persistVault();
       /* merged result must overwrite cloud even though it changed */
-      try{await pushEnvelope(envelopeStr);toast("تم دمج النسختين ومزامنتهما")}
+      try{
+        if(!(await guardBeforeUpload())){renderMain();return}
+        await pushEnvelope(envelopeStr);toast("تم دمج النسختين ومزامنتهما")}
       catch(e){meta.pending=true;saveMeta();toast("تم الدمج محليًا — ستُزامَن عند عودة الاتصال",true)}
       renderMain();
     }catch(e){toast("تعذّر الدمج: كلمة سر غير صحيحة أو نسخة تالفة — لم يُمسح شيء",true)}
