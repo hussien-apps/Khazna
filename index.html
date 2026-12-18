@@ -60,6 +60,8 @@ textarea{min-height:70px;resize:vertical}
 .item .note{font-size:13px;color:var(--muted);margin-top:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .item .meta a{color:var(--brand2);text-decoration:none}
 .pwline{display:flex;align-items:center;gap:6px;margin-top:10px;background:#f7f9f8;border:1px solid var(--line);border-radius:12px;padding:5px 6px 5px 10px}
+.pwline code.nopw{direction:rtl;text-align:right;font-family:inherit;font-size:13.5px;letter-spacing:0;color:var(--muted)}
+.pwline .iconbtn:disabled{opacity:.35;cursor:not-allowed}
 .pwline code{flex:1;min-width:0;font-size:15px;letter-spacing:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:left;font-family:ui-monospace,Menlo,Consolas,monospace}
 .iconbtn{flex:none;border:0;background:#eef3f1;border-radius:9px;width:38px;height:38px;padding:0;font-size:16px;cursor:pointer;color:var(--brand)}
 .item .actions{display:flex;gap:6px;margin-top:8px}
@@ -192,7 +194,7 @@ function validateVault(v){
   if(!v||typeof v!=="object"||!Array.isArray(v.items)) throw new Error("بيانات خزنة غير صالحة");
   v.items=v.items.filter(it=>it&&typeof it==="object"&&typeof it.title==="string").map(it=>({
     id:String(it.id||newId()),title:it.title,url:String(it.url||""),
-    username:String(it.username||""),password:String(it.password||""),
+    username:String(it.username||""),password:effectivePassword(it),
     notes:String(it.notes||""),category:String(it.category||"عام"),favorite:!!it.favorite,
     createdAt:it.createdAt||new Date().toISOString(),
     updatedAt:it.updatedAt||it.createdAt||new Date().toISOString()}));
@@ -290,12 +292,28 @@ function envelopeHash(s){
     h1=((h1<<5)+h1+c)>>>0; h2=((h2<<5)+h2+c)>>>0;}
   return s.length+":"+h1.toString(36)+":"+h2.toString(36);
 }
+function effectivePassword(it){
+  if(!it)return "";
+  let pw=String(it.password||"");
+  if(pw)return pw;
+  /* alternative known fields (raw/legacy items) */
+  const alt=[it.pass,it.pwd,it.secret,it.pin,
+    it.login&&it.login.password,it.card&&it.card.number];
+  for(const a of alt)if(a)return String(a);
+  /* Bitwarden custom fields are appended to notes as "name: value" */
+  for(const line of String(it.notes||"").split("\n")){
+    const m=line.match(/^\s*([^:：]{1,40})[:：]\s*(\S.*)$/);
+    if(m&&/password|passwd|pwd|pin|كلمة السر|كلمة المرور|الرقم السري|رمز الدخول/i.test(m[1]))
+      return m[2].trim();
+  }
+  return "";
+}
 function vaultHealth(items){
   const counts={};let weak=0;
   for(const it of items||[]){
-    const pw=String(it.password||"");
+    const pw=effectivePassword(it);
     if(pw)counts[pw]=(counts[pw]||0)+1;
-    if(pw.length<12||!/[A-Z]/.test(pw)||!/[a-z]/.test(pw)||!/\d/.test(pw))weak++;
+    if(pw&&(pw.length<12||!/[A-Z]/.test(pw)||!/[a-z]/.test(pw)||!/\d/.test(pw)))weak++;
   }
   let reused=0;for(const k in counts)if(counts[k]>1)reused+=counts[k];
   return {total:(items||[]).length,weak,reused};
@@ -1236,9 +1254,17 @@ function renderMain(){
     if(linkLabel)html+="<div class='meta'>🔗 "+(url?"<a href='"+esc(url)+"' target='_blank' rel='noopener noreferrer'>"+esc(linkLabel)+"</a>":esc(linkLabel))+"</div>";
     html+="</div><span class='cat'>"+esc(it.category)+"</span>"+
       "<button class='favbtn' data-act='fav' data-id='"+it.id+"' title='مفضلة' aria-label='تثبيت في المفضلة'>"+(it.favorite?"★":"☆")+"</button></div>";
-    html+="<div class='pwline'><code>"+(shown?esc(it.password):"••••••••••")+"</code>"+
-      "<button class='iconbtn' data-act='show' data-id='"+it.id+"' title='إظهار/إخفاء' aria-label='إظهار أو إخفاء كلمة السر'>"+(shown?"🙈":"👁")+"</button>"+
-      "<button class='iconbtn' data-act='copypw' data-id='"+it.id+"' title='نسخ كلمة السر' aria-label='نسخ كلمة السر'>📋</button></div>";
+    const epw=effectivePassword(it);
+    if(!epw){
+      html+="<div class='pwline'><code class='nopw'>لا توجد كلمة مرور محفوظة</code>"+
+        "<button class='iconbtn' disabled title='لا توجد كلمة مرور' aria-label='لا توجد كلمة مرور محفوظة'>👁</button>"+
+        "<button class='iconbtn' disabled title='لا توجد كلمة مرور' aria-label='لا توجد كلمة مرور للنسخ'>📋</button></div>";
+    }else{
+      const pwText=!shown?"••••••••••":(epw.trim()?epw:"مسافات فقط ("+epw.length+")");
+      html+="<div class='pwline'><code>"+esc(pwText)+"</code>"+
+        "<button class='iconbtn' data-act='show' data-id='"+it.id+"' title='إظهار/إخفاء' aria-label='إظهار أو إخفاء كلمة السر'>"+(shown?"🙈":"👁")+"</button>"+
+        "<button class='iconbtn' data-act='copypw' data-id='"+it.id+"' title='نسخ كلمة السر' aria-label='نسخ كلمة السر'>📋</button></div>";
+    }
     if(it.notes)html+="<div class='note'>📝 "+esc(it.notes)+"</div>";
     html+="<div class='actions'>"+
       (it.username?"<button class='btn ghost small' data-act='copyuser' data-id='"+it.id+"'>نسخ اسم المستخدم</button>":"")+
@@ -1264,7 +1290,7 @@ function renderMain(){
     const act=b.dataset.act;
     if(act==="fav"){it.favorite=!it.favorite;it.updatedAt=new Date().toISOString();await persistVault();renderMain()}
     else if(act==="show"){shownIds.has(it.id)?shownIds.delete(it.id):shownIds.add(it.id);renderMain()}
-    else if(act==="copypw")copyText(it.password,"كلمة السر");
+    else if(act==="copypw"){const epw=effectivePassword(it);if(epw)copyText(epw,"كلمة السر");else toast("لا توجد كلمة مرور محفوظة لهذا العنصر",true)}
     else if(act==="copyuser")copyText(it.username,"اسم المستخدم");
     else if(act==="edit")openItemForm(it);
     else if(act==="del"){
@@ -1300,7 +1326,7 @@ function openItemForm(it){
     "<div class='err' id='formErr'></div>"+
     "<div class='rowbtns'><button class='btn ghost' id='formCancel'>إلغاء</button>"+
     "<button class='btn gold' id='formSave'>حفظ مشفرًا</button></div>");
-  $("fPw").value=it.password;
+  $("fPw").value=effectivePassword(it);
   $("genLen").addEventListener("input",e=>$("genLenVal").textContent=e.target.value);
   $("genBtn").onclick=()=>{
     $("fPw").value=generatePassword(Number($("genLen").value),

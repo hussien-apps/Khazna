@@ -1,7 +1,7 @@
 {
-  "versionCode": 9,
-  "versionName": "1.8",
+  "versionCode": 10,
+  "versionName": "1.9",
   "apkUrl": "https://hussien-apps.github.io/Khazna/khazna.apk",
-  "notes": "تنسيق أنظف وأكثر إحكامًا لكروت العناصر",
-  "sha256": "eb4c812c3fb7eef4a17bd2b89c9448513b03013748194c86e5ecd7a5557537e4"
+  "notes": "إصلاح ظهور كلمة المرور فارغة في بعض الحسابات",
+  "sha256": "52584fbe07c144fd91a783efec2341f798c3abd598f049be40b92ae786b215c4"
 }
