@@ -1,7 +1,7 @@
 {
-  "versionCode": 8,
-  "versionName": "1.7",
+  "versionCode": 9,
+  "versionName": "1.8",
   "apkUrl": "https://hussien-apps.github.io/Khazna/khazna.apk",
-  "notes": "أيقونة الموقع الحقيقية قدام كل عنصر بدل الحرف",
-  "sha256": "c144ee4896c012e71433d4cbd2d2ecadfe1ee8cd74cba198784b6de64a5eea15"
+  "notes": "تنسيق أنظف وأكثر إحكامًا لكروت العناصر",
+  "sha256": "eb4c812c3fb7eef4a17bd2b89c9448513b03013748194c86e5ecd7a5557537e4"
 }

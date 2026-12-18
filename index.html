@@ -50,16 +50,20 @@ textarea{min-height:70px;resize:vertical}
 .chips::-webkit-scrollbar{display:none}
 .chip{flex:none;border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 14px;font-size:13.5px;font-weight:600;cursor:pointer;font-family:inherit;color:var(--ink)}
 .chip.on{background:var(--brand);color:#fff;border-color:var(--brand)}
-.item{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin:10px 0}
+.item{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;margin:8px 0;box-shadow:0 1px 4px rgba(20,32,31,.06)}
 .item .top{display:flex;align-items:center;gap:8px}
-.item .title{font-weight:800;font-size:16.5px;flex:1;min-width:0;overflow-wrap:anywhere}
-.cat{font-size:11.5px;background:#eef3f1;color:var(--brand2);border-radius:999px;padding:2px 9px;font-weight:700;flex:none}
-.item .meta{font-size:13.5px;color:var(--muted);margin-top:3px;overflow-wrap:anywhere}
-.item .meta a{color:var(--brand2);text-decoration:none;word-break:break-all}
-.pwline{display:flex;align-items:center;gap:8px;margin-top:10px;background:#f7f9f8;border:1px solid var(--line);border-radius:12px;padding:8px 10px}
-.pwline code{flex:1;min-width:0;font-size:15px;letter-spacing:1px;overflow-wrap:anywhere;direction:ltr;text-align:left;font-family:ui-monospace,Menlo,Consolas,monospace}
-.iconbtn{flex:none;border:0;background:#eef3f1;border-radius:9px;min-width:40px;height:40px;font-size:16px;cursor:pointer;color:var(--brand)}
-.item .actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.item .headtext{flex:1;min-width:0}
+.item .title{font-weight:800;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cat{font-size:11px;background:#eef3f1;color:var(--brand2);border-radius:999px;padding:2px 8px;font-weight:700;flex:none;max-width:84px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .meta{font-size:13px;color:var(--muted);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .meta a{white-space:nowrap}
+.item .note{font-size:13px;color:var(--muted);margin-top:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.item .meta a{color:var(--brand2);text-decoration:none}
+.pwline{display:flex;align-items:center;gap:6px;margin-top:10px;background:#f7f9f8;border:1px solid var(--line);border-radius:12px;padding:5px 6px 5px 10px}
+.pwline code{flex:1;min-width:0;font-size:15px;letter-spacing:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:left;font-family:ui-monospace,Menlo,Consolas,monospace}
+.iconbtn{flex:none;border:0;background:#eef3f1;border-radius:9px;width:38px;height:38px;padding:0;font-size:16px;cursor:pointer;color:var(--brand)}
+.item .actions{display:flex;gap:6px;margin-top:8px}
+.item .actions .btn{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:8px 6px;font-size:13px}
 .empty{text-align:center;color:var(--muted);padding:36px 16px}
 .empty .big{font-size:44px}
 .fab{position:fixed;bottom:22px;inset-inline-start:22px;z-index:30;background:var(--gold);color:#241c00;border:0;border-radius:999px;padding:15px 24px;font-size:16px;font-weight:800;font-family:inherit;box-shadow:0 6px 18px rgba(0,0,0,.25);cursor:pointer}
@@ -99,8 +103,8 @@ textarea{min-height:70px;resize:vertical}
 .syncpill.off i{background:var(--danger)}.syncpill.warn i{background:#e0a100}
 @keyframes pulse{50%{opacity:.3}}
 .installlink{direction:ltr;text-align:left;word-break:break-all;background:var(--bg);border:1px dashed var(--line);border-radius:12px;padding:12px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;user-select:all}
-.favbtn{background:none;border:0;font-size:19px;cursor:pointer;padding:4px;color:#c9a227}
-.siteicon{position:relative;flex:none;width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:17px;overflow:hidden}
+.favbtn{background:none;border:0;font-size:18px;cursor:pointer;padding:0;width:32px;height:38px;flex:none;color:#c9a227}
+.siteicon{position:relative;flex:none;width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:17px;overflow:hidden}
 .siteicon img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:4px;background:#fff}
 .sortrow{display:flex;gap:8px;align-items:center;margin:4px 2px}
 .sortrow select{width:auto;padding:8px 10px;font-size:14px}
@@ -1156,6 +1160,19 @@ function checkIcon(img){
   if(img.naturalWidth&&img.naturalWidth<16)nextIcon(img);
 }
 function domainOf(it){return iconCandidates(it)[0]||""}
+/* Short link label: domain only; androidapp:// shows the derived domain,
+   and a link identical to the title is hidden as redundant. */
+function displayLink(it){
+  const url=String(it.url||"").trim();if(!url)return "";
+  const titleHost=hostOf(it.title);
+  if(/^androidapp:\/\//i.test(url)){
+    const d=iconCandidates(it)[0]||"";
+    return d===titleHost?"":d;
+  }
+  const host=hostOf(url);
+  if(host)return host===titleHost?"":host;
+  return url;
+}
 const ICON_COLORS=["#0e4a54","#7a4b00","#5b3a8e","#8e3a3a","#2e6b34","#8e5a00","#33527a","#7a3355","#3a6b6b","#6b4a2e"];
 function iconColor(seed){let h=0;const s=String(seed||"").toLowerCase();
   for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;
@@ -1212,15 +1229,17 @@ function renderMain(){
   for(const it of items){
     const url=safeUrl(it.url);
     const shown=shownIds.has(it.id);
-    html+="<div class='item'><div class='top'><button class='favbtn' data-act='fav' data-id='"+it.id+"' title='مفضلة' aria-label='تثبيت في المفضلة'>"+(it.favorite?"★":"☆")+"</button>"+siteIconHtml(it)+"<div class='title'>"+esc(it.title)+"</div>"+
-      "<span class='cat'>"+esc(it.category)+"</span></div>";
-    if(it.username)html+="<div class='meta'>👤 "+esc(it.username)+"</div>";
-    if(url)html+="<div class='meta'>🔗 <a href='"+esc(url)+"' target='_blank' rel='noopener noreferrer'>"+esc(it.url)+"</a></div>";
-    else if(it.url)html+="<div class='meta'>🔗 "+esc(it.url)+"</div>";
+    const linkLabel=displayLink(it);
+    html+="<div class='item'><div class='top'>"+siteIconHtml(it)+
+      "<div class='headtext'><div class='title' title='"+esc(it.title)+"'>"+esc(it.title)+"</div>";
+    if(it.username)html+="<div class='meta' title='"+esc(it.username)+"'>👤 "+esc(it.username)+"</div>";
+    if(linkLabel)html+="<div class='meta'>🔗 "+(url?"<a href='"+esc(url)+"' target='_blank' rel='noopener noreferrer'>"+esc(linkLabel)+"</a>":esc(linkLabel))+"</div>";
+    html+="</div><span class='cat'>"+esc(it.category)+"</span>"+
+      "<button class='favbtn' data-act='fav' data-id='"+it.id+"' title='مفضلة' aria-label='تثبيت في المفضلة'>"+(it.favorite?"★":"☆")+"</button></div>";
     html+="<div class='pwline'><code>"+(shown?esc(it.password):"••••••••••")+"</code>"+
       "<button class='iconbtn' data-act='show' data-id='"+it.id+"' title='إظهار/إخفاء' aria-label='إظهار أو إخفاء كلمة السر'>"+(shown?"🙈":"👁")+"</button>"+
       "<button class='iconbtn' data-act='copypw' data-id='"+it.id+"' title='نسخ كلمة السر' aria-label='نسخ كلمة السر'>📋</button></div>";
-    if(it.notes)html+="<div class='meta' style='margin-top:8px'>📝 "+esc(it.notes)+"</div>";
+    if(it.notes)html+="<div class='note'>📝 "+esc(it.notes)+"</div>";
     html+="<div class='actions'>"+
       (it.username?"<button class='btn ghost small' data-act='copyuser' data-id='"+it.id+"'>نسخ اسم المستخدم</button>":"")+
       "<button class='btn ghost small' data-act='edit' data-id='"+it.id+"'>✏ تعديل</button>"+
